@@ -45,14 +45,14 @@ public static class Program
                 return await app.ExecuteAsync(args);
             }
         }
-        catch (UnrecognizedCommandParsingException uex)
+        catch (UnrecognizedCommandParsingException)
         {
-            Console.Error.WriteLine(uex.Message);
+            Console.Error.WriteLine("Unrecognized command or argument. See --help for supported options.");
             return 2;
         }
-        catch (CommandParsingException pex)
+        catch (CommandParsingException)
         {
-            Console.Error.WriteLine(pex.Message);
+            Console.Error.WriteLine("Invalid command arguments. See --help for expected syntax.");
             return 3;
         }
     }

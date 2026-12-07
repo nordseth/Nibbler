@@ -35,7 +35,7 @@ namespace Nibbler
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(IndexV1.AltMimeType));
 
             var response = await HttpClient.SendAsync(request);
-            await EnsureSuccessWithErrorContent(response);
+            Diagnostics.CheckResponse(response);
 
             if (response.Content.Headers.ContentType?.MediaType == IndexV1.MimeType
                 || response.Content.Headers.ContentType?.MediaType == IndexV1.AltMimeType)
@@ -79,7 +79,7 @@ namespace Nibbler
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(ImageV1.MimeType));
 
             var response = await HttpClient.SendAsync(request);
-            await EnsureSuccessWithErrorContent(response);
+            Diagnostics.CheckResponse(response);
             return response.Content;
         }
 
@@ -87,7 +87,7 @@ namespace Nibbler
         {
             var request = new HttpRequestMessage(HttpMethod.Post, $"/v2/{name}/blobs/uploads/");
             var response = await HttpClient.SendAsync(request);
-            await EnsureSuccessWithErrorContent(response);
+            Diagnostics.CheckResponse(response);
             return new Uri(response.RequestMessage?.RequestUri ?? request.RequestUri, response.Headers.Location).AbsoluteUri;
         }
 
@@ -109,7 +109,7 @@ namespace Nibbler
         {
             var request = new HttpRequestMessage(HttpMethod.Get, $"/v2/{name}/blobs/{digest}");
             var response = await HttpClient.SendAsync(request);
-            await EnsureSuccessWithErrorContent(response);
+            Diagnostics.CheckResponse(response);
             return await response.Content.ReadAsStreamAsync();
         }
 
@@ -117,7 +117,7 @@ namespace Nibbler
         {
             var request = new HttpRequestMessage(HttpMethod.Post, $"/v2/{name}/blobs/uploads/?mount={digest}&from={fromName}");
             var response = await HttpClient.SendAsync(request);
-            await EnsureSuccessWithErrorContent(response);
+            Diagnostics.CheckResponse(response);
         }
 
         public async Task UploadBlob(string uploadUrl, string digest, Stream stream, long lenght)
@@ -132,7 +132,7 @@ namespace Nibbler
             request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
             request.Content.Headers.ContentLength = lenght;
             var response = await HttpClient.SendAsync(request);
-            await EnsureSuccessWithErrorContent(response);
+            Diagnostics.CheckResponse(response);
         }
 
         public async Task UploadManifest(string name, string reference, ManifestV2 manifest)
@@ -141,7 +141,7 @@ namespace Nibbler
             request.Content = new StringContent(manifest.ToJson());
             request.Content.Headers.ContentType = new MediaTypeHeaderValue(manifest.mediaType);
             var response = await HttpClient.SendAsync(request);
-            await EnsureSuccessWithErrorContent(response);
+            Diagnostics.CheckResponse(response);
         }
 
         public async Task UploadManifest(string name, string reference, string mediaType, Stream manifest)
@@ -150,16 +150,7 @@ namespace Nibbler
             request.Content = new StreamContent(manifest);
             request.Content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
             var response = await HttpClient.SendAsync(request);
-            await EnsureSuccessWithErrorContent(response);
-        }
-
-        private async Task EnsureSuccessWithErrorContent(HttpResponseMessage response)
-        {
-            if (!response.IsSuccessStatusCode)
-            {
-                var content = await response.Content.ReadAsStringAsync();
-                throw new HttpRequestException($"Response not success: {(int)response.StatusCode} {response.ReasonPhrase}{Environment.NewLine}{content}");
-            }
+            Diagnostics.CheckResponse(response);
         }
 
         private string AddUploadQuery(string uploadUrl, string query)

@@ -88,8 +88,17 @@ namespace Nibbler.Utils
             }
 
             var wwwAuth = response.Headers.WwwAuthenticate.First();
-            _logger.LogDebug($"Unauthorized, trying to authenticate {wwwAuth}");
-            if (await TrySetAuthorization(wwwAuth))
+            _logger.LogDebug("Unauthorized, trying to authenticate");
+            bool authenticated;
+            try
+            {
+                authenticated = await TrySetAuthorization(wwwAuth);
+            }
+            catch (Exception ex) when (ex is FormatException or ArgumentException or JsonException or NotSupportedException)
+            {
+                throw new InvalidOperationException("Invalid authentication challenge, credentials, or token response.");
+            }
+            if (authenticated)
             {
                 // try again, but with authorization set
                 response.Dispose();
@@ -178,7 +187,7 @@ namespace Nibbler.Utils
             else
             {
                 tokenCredentials = _dockerConfigCredentials?.GetCredentials(_registry);
-                _logger.LogDebug($"Using dockerConfig for {_registry}");
+                _logger.LogDebug("Using dockerConfig credentials");
             }
 
             authParams.TryGetValue("service", out string service);
@@ -195,13 +204,12 @@ namespace Nibbler.Utils
             }
 
             _authorization = new AuthenticationHeaderValue("Bearer", tokenResponse.token ?? tokenResponse.access_token);
-            _logger.LogDebug($"Using Bearer token for {_registry} ({realm}, {service}, {scope})");
+            _logger.LogDebug("Using Bearer authentication");
             if (tokenResponse.refresh_token != null)
             {
                 _refreshToken = new(issuer, tokenResponse.refresh_token);
                 _logger.LogDebug($"Set refresh token");
             }
-            _logger.LogTrace($"Setting authorization to: {_authorization}");
             return true;
         }
 
@@ -214,7 +222,7 @@ namespace Nibbler.Utils
                 {
                     resourceScope.SetPullPush();
                     scope = resourceScope.ToString();
-                    _logger.LogDebug($"Adding push to scope: {scope}");
+                    _logger.LogDebug("Adding push permission to requested scope");
                 }
             }
 
@@ -255,8 +263,8 @@ namespace Nibbler.Utils
             }
 
             using var response = await _tokenClient.PostAsync(realm, new FormUrlEncodedContent(form));
+            Diagnostics.CheckResponse(response);
             var content = await response.Content.ReadAsStringAsync();
-            response.EnsureSuccessStatusCode();
             var tokenResponse = JsonSerializer.Deserialize(content, JsonContext.Default.TokenResponse);
             return tokenResponse;
         }
@@ -284,8 +292,8 @@ namespace Nibbler.Utils
             }
 
             using var response = await _tokenClient.SendAsync(request);
+            Diagnostics.CheckResponse(response);
             var content = await response.Content.ReadAsStringAsync();
-            response.EnsureSuccessStatusCode();
             var tokenResponse = JsonSerializer.Deserialize(content, JsonContext.Default.TokenResponse);
             return tokenResponse;
         }
@@ -306,8 +314,7 @@ namespace Nibbler.Utils
             if (credentials != null)
             {
                 _authorization = new AuthenticationHeaderValue("Basic", credentials);
-                _logger.LogDebug($"Using Basic auth for {_registry}");
-                _logger.LogTrace($"Setting authorization to: {_authorization}");
+                _logger.LogDebug("Using Basic authentication");
                 return true;
             }
 

@@ -93,8 +93,8 @@ public class BuildCommand
         Entrypoint = app.Option("--entrypoint", "Set the image entrypoint", CommandOptionType.SingleValue);
 
         // options:
-        Verbose = app.Option("-v|--debug", "Verbose output", CommandOptionType.NoValue);
-        Trace = app.Option("--trace", "Trace log. INSECURE! Exposes authentication headers", CommandOptionType.NoValue);
+        Verbose = app.Option("-v|--debug", "Verbose output (env and label values omitted)", CommandOptionType.NoValue);
+        Trace = app.Option("--trace", "Trace HTTP requests without header values or URL queries", CommandOptionType.NoValue);
         DryRun = app.Option("--dry-run", "Does not push, only shows what would happen (use with -v)", CommandOptionType.NoValue);
 
         DockerConfig = app.Option("--docker-config", "Specify docker config file for authentication with registry. (default: ~/.docker/config.json)", CommandOptionType.SingleOrNoValue);
@@ -195,7 +195,7 @@ public class BuildCommand
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"Error: {ex.Message}");
+            Console.Error.WriteLine($"Error: {Diagnostics.Error(ex)}");
             run.Logger.LogDebug(ex, "exception");
             run.Logger.LogDebug($"completed in {sw.ElapsedMilliseconds} ms");
 
@@ -269,7 +269,7 @@ public class BuildCommand
             var split = label.Split('=', 2);
             if (split.Length != 2)
             {
-                throw new Exception($"Invalid label {label}");
+                throw new Exception("Invalid --label: expected name=value.");
             }
 
             run.Labels.Add(split[0], split[1]);
@@ -283,7 +283,7 @@ public class BuildCommand
                 var split = label.Split('=', 2);
                 if (split.Length != 2)
                 {
-                    throw new Exception($"Invalid label {label}");
+                    throw new Exception("Invalid --labels: expected comma-separated name=value pairs.");
                 }
 
                 run.Labels.Add(split[0].Trim(), split[1].Trim());

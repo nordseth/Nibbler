@@ -179,6 +179,12 @@ public class BuildRun
         var config = image.config;
         var historyStrings = new List<string>();
 
+        void RecordChange(string option, string value)
+        {
+            historyStrings.Add($"{option} {value}");
+            Logger.LogDebug($"Applying {option}");
+        }
+
         // do git labels before other labels, to enable users to overwrite them
         if (AddGitLabels)
         {
@@ -189,7 +195,7 @@ public class BuildRun
             }
             catch (Exception ex)
             {
-                Logger.LogWarning($"Failed to read git labels: {ex.Message}");
+                Logger.LogWarning($"Failed to read git labels ({ex.GetType().Name})");
             }
 
             if (gitLabels != null)
@@ -198,7 +204,7 @@ public class BuildRun
                 {
                     config.Labels = config.Labels ?? new Dictionary<string, string>();
                     config.Labels[l.Key] = l.Value;
-                    historyStrings.Add($"--gitLabels {l.Key}={l.Value}");
+                    RecordChange("--gitLabels", $"{l.Key}={l.Value}");
                 }
             }
         }
@@ -207,50 +213,45 @@ public class BuildRun
         {
             config.Labels = config.Labels ?? new Dictionary<string, string>();
             config.Labels[label.Key] = label.Value;
-            historyStrings.Add($"--label {label.Key}={label.Value}");
+            RecordChange("--label", $"{label.Key}={label.Value}");
         }
 
         foreach (var var in Env)
         {
             config.Env = config.Env ?? new List<string>();
             config.Env.Add(var);
-            historyStrings.Add($"--env {var}");
+            RecordChange("--env", var);
         }
 
         if (!string.IsNullOrEmpty(WorkingDir))
         {
             config.WorkingDir = WorkingDir;
-            historyStrings.Add($"--workdir {WorkingDir}");
+            RecordChange("--workdir", WorkingDir);
         }
 
         if (!string.IsNullOrEmpty(User))
         {
             config.User = User;
-            historyStrings.Add($"--user {User}");
+            RecordChange("--user", User);
         }
 
         if (Cmd.Any())
         {
             config.Cmd = Cmd.ToList();
             var cmdString = string.Join(", ", config.Cmd.Select(c => $"\"{c}\""));
-            historyStrings.Add($"--cmd {cmdString}");
+            RecordChange("--cmd", cmdString);
         }
 
         if (Entrypoint.Any())
         {
             config.Entrypoint = Entrypoint.ToList();
             var epString = string.Join(", ", config.Entrypoint.Select(c => $"\"{c}\""));
-            historyStrings.Add($"--entrypoint {epString}");
+            RecordChange("--entrypoint", epString);
         }
 
         if (historyStrings.Any())
         {
             image.history.Add(ImageV1History.Create(string.Join(", ", historyStrings), true));
-        }
-
-        foreach (var h in historyStrings)
-        {
-            Logger.LogDebug(h);
         }
 
         if (historyStrings.Any())

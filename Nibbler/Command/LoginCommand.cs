@@ -80,7 +80,7 @@ public class LoginCommand
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"Error: {ex.Message}");
+            Console.Error.WriteLine($"Error updating Docker configuration ({ex.GetType().Name}).");
             return Task.FromResult(1);
         }
     }

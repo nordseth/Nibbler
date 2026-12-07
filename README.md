@@ -70,8 +70,8 @@ Options:
   --user                  Set the user in the image
   --cmd                   Set the image cmd
   --entrypoint            Set the image entrypoint
-  -v|--debug              Verbose output
-  --trace                 Trace log. INSECURE! Exposes authentication headers
+  -v|--debug              Verbose output (env and label values omitted)
+  --trace                 Trace HTTP requests without header values or URL queries
   --dry-run               Does not push, only shows what would happen (use with -v)
   --docker-config         Specify docker config file for authentication with registry. (default: ~/.docker/config.json)
   --insecure              Insecure registry (http). Only use if base image and destination is the same registry.
@@ -87,6 +87,11 @@ digits). Local descriptors accept canonical SHA-256, SHA-384, or SHA-512 digests
 Use a new directory for exports. The directory path and its image files must not
 be symbolic links or other reparse points. Keep the directory and its parents
 under your control while Nibbler is running.
+
+Trace output includes HTTP methods, endpoint paths, header names, status codes, and timing.
+It omits URL credentials, queries, fragments, and header values. Debug output reports image
+config changes without printing their values. These protections apply to diagnostics only:
+environment variables and labels are still stored in the image config and history.
 
 ## Login Command
 

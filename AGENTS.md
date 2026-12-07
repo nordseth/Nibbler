@@ -111,7 +111,7 @@ CLI args → BuildCommand (parse/validate) → BuildRun (orchestrate)
 
 ### Authentication
 
-Reads `~/.docker/config.json` (or `--docker-config` override). Supports base64 `auth`, credential helpers, Bearer tokens, and Basic auth. Docker Hub normalizes to `https://index.docker.io/v1/`. The `--trace` flag logs HTTP headers including auth — flagged with a warning in the README.
+Reads `~/.docker/config.json` (or `--docker-config` override). Supports base64 `auth`, credential helpers, Bearer tokens, and Basic auth. Docker Hub normalizes to `https://index.docker.io/v1/`. HTTP traces show methods, paths, header names, status codes, and timing, not header values or URL queries.
 
 ### Versioning
 
