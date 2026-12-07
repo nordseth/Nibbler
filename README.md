@@ -194,8 +194,8 @@ nibbler \
   - Files added are always set with same modified date (2000-01-01)
   - Can be overwrittern with "--non-reproducible"
 - Uses docker-config.json for authentication.
-  - Registry credentials are used only for the configured HTTPS host and port with certificate verification enabled. HTTP and `--skip-tls-verify` registries remain usable anonymously.
-  - By default, Bearer token requests must use the registry's own HTTPS origin. Docker Hub (`registry.hub.docker.com` or `registry-1.docker.io`, standard HTTPS port) may also use `https://auth.docker.io/token`. To trust a different endpoint, configure it for that registry as shown below. Token endpoints must not redirect.
+  - HTTP and `--skip-tls-verify` registries remain usable anonymously. Nibbler only answers authentication challenges from the original registry over verified HTTPS.
+  - For Bearer authentication, Nibbler uses the HTTPS token endpoint (`realm`) advertised by that registry, even when it is on another host. No separate issuer configuration is required. Anonymous builds request a token without credentials; authenticated builds use the credentials selected for the **registry**, not credentials looked up for the token host. This means the registry operator can choose where those credentials are sent. To restrict that choice, pin the endpoint as shown below. Token requests do not follow redirects.
   - HTTPS storage URLs may receive blob transfers, but not registry authorization. A storage server must accept the request anonymously or supply a signed URL rather than challenge for registry credentials.
 - Uses "./.nibbler" to store layers
   - Folder is not cleaned up. Can be overwritten with "--temp-folder"
@@ -204,7 +204,7 @@ nibbler \
   
 ### Using a separate token issuer
 
-Add a top-level `nibblerTokenEndpoints` map to your Docker config (`~/.docker/config.json` or `--docker-config`):
+To require a particular token endpoint instead of discovering it from the registry, add a top-level `nibblerTokenEndpoints` map to your Docker config (`~/.docker/config.json` or `--docker-config`):
 
 ```json
 {
