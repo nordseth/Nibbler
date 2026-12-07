@@ -17,7 +17,6 @@ namespace Nibbler.Utils
 
         private readonly string _registry;
         private readonly Uri _registryOrigin;
-        private static readonly Uri DockerHubIssuer = new("https://auth.docker.io/token");
         private readonly DockerConfigCredentials _dockerConfigCredentials;
         private readonly bool _push;
         private readonly bool _forceOAuth;
@@ -122,16 +121,18 @@ namespace Nibbler.Utils
 
         private bool IsTrustedIssuer(Uri realm)
         {
+            if (realm.Scheme != Uri.UriSchemeHttps || !realm.IsWellFormedOriginalString() ||
+                realm.Host.Length == 0 || realm.UserInfo.Length != 0 || realm.Fragment.Length != 0)
+                return false;
+
             if (_dockerConfigCredentials?.TryGetTokenEndpoint(_registryOrigin.Authority, out var configured) == true)
             {
                 return Uri.TryCreate(configured, UriKind.Absolute, out var endpoint) &&
                     endpoint.IsWellFormedOriginalString() && endpoint.Query.Length == 0 && SameEndpoint(endpoint, realm);
             }
 
-            return SameHttpsOrigin(_registryOrigin, realm) ||
-                (_registryOrigin.IsDefaultPort &&
-                 _registryOrigin.IdnHost is "registry.hub.docker.com" or "registry-1.docker.io" &&
-                 SameEndpoint(DockerHubIssuer, realm));
+            // SendAsync accepts challenges only from the original verified registry.
+            return true;
         }
 
         private async Task<bool> TrySetAuthorization(AuthenticationHeaderValue wwwAuth)

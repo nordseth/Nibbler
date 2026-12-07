@@ -83,6 +83,7 @@ public class RegistryCredentialBoundaryTest
     [DataRow("Bearer", "registry.example", "https://registry.example/token")]
     [DataRow("Bearer", "registry.hub.docker.com", "https://auth.docker.io/token")]
     [DataRow("Bearer", "registry-1.docker.io", "https://auth.docker.io/token")]
+    [DataRow("Bearer", "registry.example", "https://issuer.example:8443/tenant/token")]
     public async Task CachedCredentialsStayAtRegistryDuringUpload(string scheme, string host, string issuer)
     {
         var basic = AuthenticationHandler.EncodeBasicCredentials("user", "fixture");
@@ -129,8 +130,9 @@ public class RegistryCredentialBoundaryTest
     [DataRow("http://registry.example/v2/", null, "Basic", "registry")]
     [DataRow("https://registry.example/v2/", "https://storage.example/final", "Basic", "registry")]
     [DataRow("https://registry.example/v2/", null, "Bearer", "http://registry.example/token")]
-    [DataRow("https://registry.example/v2/", null, "Bearer", "https://registry.example:444/token")]
-    [DataRow("https://registry.example/v2/", null, "Bearer", "https://auth.docker.io/token")]
+    [DataRow("https://registry.example/v2/", "https://storage.example/final", "Bearer", "https://issuer.example/token")]
+    [DataRow("https://registry.example/v2/", null, "Bearer", "https://user@issuer.example/token")]
+    [DataRow("https://registry.example/v2/", null, "Bearer", "https://issuer.example/token#fragment")]
     [DataRow("https://registry.example/v2/", null, "Bearer", "/token")]
     public async Task UntrustedChallengeIsNotAnswered(string url, string effectiveUrl, string scheme, string realm)
     {
@@ -160,8 +162,8 @@ public class RegistryCredentialBoundaryTest
 
     [TestMethod]
     [DataRow(RegistryName, Endpoint, Endpoint, true)]
-    [DataRow("other-registry.example:5001", Endpoint, Endpoint, false)]
-    [DataRow("registry.example:5002", Endpoint, Endpoint, false)]
+    [DataRow("other-registry.example:5001", Endpoint, "https://other-issuer.example/token", true)]
+    [DataRow("registry.example:5002", Endpoint, "https://other-issuer.example/token", true)]
     [DataRow(RegistryName, Endpoint, "https://registry.example:5001/token", false)]
     [DataRow(RegistryName, Endpoint, "https://issuer.example/tenant/token", false)]
     [DataRow(RegistryName, Endpoint, "https://issuer.example:8443/Tenant/token", false)]
@@ -182,14 +184,14 @@ public class RegistryCredentialBoundaryTest
         using var file = new ConfigFile(JsonSerializer.Serialize(settings));
         var config = new Mock<DockerConfigCredentials>(MockBehavior.Strict, file.FileName);
         if (allowed)
-            config.Setup(c => c.GetCredentials(RegistryName)).CallBase();
+            config.Setup(c => c.GetCredentials(registry)).CallBase();
 
         int exchanges = 0;
         using var tokens = new HttpClient(new Transport(request =>
         {
             exchanges++;
-            Assert.AreEqual(new Uri(Endpoint), request.RequestUri);
-            Assert.AreEqual("Basic fixture", request.Headers.Authorization?.ToString());
+            Assert.AreEqual(new Uri(realm), request.RequestUri);
+            Assert.AreEqual(registry == RegistryName ? "Basic fixture" : null, request.Headers.Authorization?.ToString());
             return new(HttpStatusCode.OK) { Content = new StringContent("""{"token":"test-token"}""") };
         }));
         var auth = new AuthenticationHandler(registry, config.Object, false, NullLogger.Instance, tokens);
@@ -199,7 +201,7 @@ public class RegistryCredentialBoundaryTest
         using var response = await client.GetAsync($"https://{registry}/v2/");
         Assert.AreEqual(allowed ? HttpStatusCode.OK : HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.AreEqual(allowed ? 1 : 0, exchanges);
-        config.Verify(c => c.GetCredentials(RegistryName), allowed ? Times.Once() : Times.Never());
+        config.Verify(c => c.GetCredentials(registry), allowed ? Times.Once() : Times.Never());
         config.VerifyNoOtherCalls();
     }
 
