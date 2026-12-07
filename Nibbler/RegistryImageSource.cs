@@ -60,20 +60,8 @@ namespace Nibbler
         {
             var fromUri = ImageHelper.GetRegistryBaseUrl(image, insecure);
 
-            var dockerConfigCredentials = new DockerConfigCredentials(dockerConfig);
-            var fromRegAuthHandler = new AuthenticationHandler(
-                ImageHelper.GetRegistryName(image),
-                dockerConfigCredentials,
-                false,
-                logger,
-                httpClientFactory.Create());
-
-            if (!string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(password))
-            {
-                fromRegAuthHandler.SetCredentials(username, password);
-            }
-
-            var fromRegistryClient = httpClientFactory.Create(fromUri, skipTlsVerify, fromRegAuthHandler);
+            var fromRegistryClient = httpClientFactory.CreateRegistryClient(fromUri, skipTlsVerify, dockerConfig,
+                false, logger, username, password);
             var registry = new Registry(logger, fromRegistryClient);
 
             logger.LogDebug($"using {fromUri} for pull{(skipTlsVerify ? ", skipTlsVerify" : "")}");

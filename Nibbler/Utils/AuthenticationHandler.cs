@@ -16,6 +16,8 @@ namespace Nibbler.Utils
         private const string defaultClientID = "registry-client";
 
         private readonly string _registry;
+        private readonly Uri _registryOrigin;
+        private static readonly Uri DockerHubIssuer = new("https://auth.docker.io");
         private readonly DockerConfigCredentials _dockerConfigCredentials;
         private readonly bool _push;
         private readonly bool _forceOAuth;
@@ -24,11 +26,13 @@ namespace Nibbler.Utils
         private readonly HttpClient _tokenClient;
 
         private AuthenticationHeaderValue _authorization;
-        private string _refreshToken;
+        private sealed record RefreshToken(Uri Issuer, string Token);
+        private RefreshToken _refreshToken;
         private string _scope;
         private string _username;
         private string _password;
 
+        // The injected token client must verify TLS and have automatic redirects disabled.
         public AuthenticationHandler(
             string registry,
             DockerConfigCredentials dockerConfigCredentials,
@@ -39,6 +43,8 @@ namespace Nibbler.Utils
             string clientId = null)
         {
             _registry = registry;
+            if (!string.IsNullOrEmpty(registry))
+                _registryOrigin = new Uri($"https://{registry}");
             _dockerConfigCredentials = dockerConfigCredentials;
             _push = push;
             _logger = logger;
@@ -60,6 +66,12 @@ namespace Nibbler.Utils
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (!SameHttpsOrigin(_registryOrigin, request.RequestUri))
+            {
+                request.Headers.Authorization = null;
+                return await base.SendAsync(request, cancellationToken);
+            }
+
             if (_authorization != null)
             {
                 request.Headers.Authorization = _authorization;
@@ -68,7 +80,9 @@ namespace Nibbler.Utils
             var response = await base.SendAsync(request, cancellationToken);
             if ((response.StatusCode != System.Net.HttpStatusCode.Unauthorized
                     && response.StatusCode != System.Net.HttpStatusCode.Forbidden)
-                || !response.Headers.WwwAuthenticate.Any())
+                || !response.Headers.WwwAuthenticate.Any()
+                || !SameHttpsOrigin(_registryOrigin, response.RequestMessage?.RequestUri ?? request.RequestUri)
+                || !SameHttpsOrigin(_registryOrigin, request.RequestUri))
             {
                 return response;
             }
@@ -78,6 +92,7 @@ namespace Nibbler.Utils
             if (await TrySetAuthorization(wwwAuth))
             {
                 // try again, but with authorization set
+                response.Dispose();
                 request.Headers.Authorization = _authorization;
                 return await base.SendAsync(request, cancellationToken);
             }
@@ -86,6 +101,18 @@ namespace Nibbler.Utils
                 return response;
             }
         }
+
+        private static bool SameHttpsOrigin(Uri origin, Uri destination) =>
+            origin != null && destination?.IsAbsoluteUri == true &&
+            origin.Scheme == Uri.UriSchemeHttps && destination.Scheme == Uri.UriSchemeHttps &&
+            destination.UserInfo.Length == 0 && origin.Port == destination.Port &&
+            string.Equals(origin.IdnHost, destination.IdnHost, StringComparison.OrdinalIgnoreCase);
+
+        private bool IsTrustedIssuer(Uri realm) =>
+            SameHttpsOrigin(_registryOrigin, realm) ||
+            (_registryOrigin.IsDefaultPort &&
+             _registryOrigin.IdnHost is "registry.hub.docker.com" or "registry-1.docker.io" &&
+             SameHttpsOrigin(DockerHubIssuer, realm));
 
         private async Task<bool> TrySetAuthorization(AuthenticationHeaderValue wwwAuth)
         {
@@ -104,7 +131,13 @@ namespace Nibbler.Utils
 
         private async Task<bool> TrySetOAuth(string parameter)
         {
-            var authParams = AuthParamParser.Parse(parameter);
+            var authParams = AuthParamParser.Parse(parameter ?? "");
+            if (!authParams.TryGetValue("realm", out var realm) ||
+                !Uri.TryCreate(realm, UriKind.Absolute, out var issuer) || !IsTrustedIssuer(issuer))
+            {
+                _logger.LogWarning("Registry requested an untrusted token issuer; refusing authentication.");
+                return false;
+            }
             authParams.TryGetValue("scope", out var scope);
 
             // don't update unless we are asked for higher access
@@ -136,23 +169,23 @@ namespace Nibbler.Utils
             }
 
             authParams.TryGetValue("service", out string service);
-            authParams.TryGetValue("realm", out string realm);
-
+            var cached = _refreshToken;
+            var refreshToken = cached != null && SameHttpsOrigin(cached.Issuer, issuer) ? cached.Token : null;
             TokenResponse tokenResponse;
-            if (_refreshToken != null || tokenCredentials?.ContainsKey(DockerConfigCredentials.IdentityTokenKey) == true || _forceOAuth)
+            if (refreshToken != null || tokenCredentials?.ContainsKey(DockerConfigCredentials.IdentityTokenKey) == true || _forceOAuth)
             {
-                tokenResponse = await FetchOAuthToken(realm, tokenCredentials, service, scope);
+                tokenResponse = await FetchOAuthToken(issuer, tokenCredentials, service, scope, refreshToken);
             }
             else
             {
-                tokenResponse = await FetchBasicAuthToken(realm, tokenCredentials, service, scope);
+                tokenResponse = await FetchBasicAuthToken(issuer, tokenCredentials, service, scope);
             }
 
             _authorization = new AuthenticationHeaderValue("Bearer", tokenResponse.token ?? tokenResponse.access_token);
             _logger.LogDebug($"Using Bearer token for {_registry} ({realm}, {service}, {scope})");
             if (tokenResponse.refresh_token != null)
             {
-                _refreshToken = tokenResponse.refresh_token;
+                _refreshToken = new(issuer, tokenResponse.refresh_token);
                 _logger.LogDebug($"Set refresh token");
             }
             _logger.LogTrace($"Setting authorization to: {_authorization}");
@@ -176,7 +209,7 @@ namespace Nibbler.Utils
         }
 
         // https://github.com/docker/cli/blob/master/vendor/github.com/docker/distribution/registry/client/auth/session.go#L323
-        private async Task<TokenResponse> FetchOAuthToken(string realm, Dictionary<string, string> authConfig, string service, string scopes)
+        private async Task<TokenResponse> FetchOAuthToken(Uri realm, Dictionary<string, string> authConfig, string service, string scopes, string refreshToken)
         {
             var form = new Dictionary<string, string>
             {
@@ -185,10 +218,10 @@ namespace Nibbler.Utils
                 ["client_id"] = _clientId ?? defaultClientID,
             };
 
-            if (_refreshToken != null)
+            if (refreshToken != null)
             {
                 form["grant_type"] = "refresh_token";
-                form["refresh_token"] = _refreshToken;
+                form["refresh_token"] = refreshToken;
             }
             else if (authConfig?.TryGetValue(DockerConfigCredentials.IdentityTokenKey, out var idToken) == true)
             {
@@ -215,9 +248,8 @@ namespace Nibbler.Utils
             return tokenResponse;
         }
 
-        private async Task<TokenResponse> FetchBasicAuthToken(string realm, Dictionary<string, string> authConfig, string service, string scopes)
+        private async Task<TokenResponse> FetchBasicAuthToken(Uri realmUri, Dictionary<string, string> authConfig, string service, string scopes)
         {
-            Uri realmUri = new Uri(realm);
             var queryString = new QueryString(realmUri.Query);
 
             if (service != null)

@@ -67,7 +67,7 @@ public class RegistryTest
         {
             dockerCredentials = new DockerConfigCredentials(null);
         }
-        var authHandler = new AuthenticationHandler(registryName, dockerCredentials, false, _registryLogger, _httpClientFactory.Create(registryUrl));
+        var authHandler = new AuthenticationHandler(registryName, dockerCredentials, false, _registryLogger, _httpClientFactory.CreateTokenClient());
         var httpClient = _httpClientFactory.Create(registryUrl, skipTlsVerify, authHandler);
         var registry = new Registry(_registryLogger, httpClient);
 
@@ -111,7 +111,7 @@ public class RegistryTest
     public async Task Registry_Get_ImageFile_With_Auth(string registryName, string imageName, string digest, bool insecure, bool skipTlsVerify)
     {
         var registryUrl = ImageHelper.GetRegistryBaseUrl(registryName, insecure);
-        var authHandler = new AuthenticationHandler(registryName, null, false, _registryLogger, _httpClientFactory.Create(registryUrl));
+        var authHandler = new AuthenticationHandler(registryName, null, false, _registryLogger, _httpClientFactory.CreateTokenClient());
         var httpClient = _httpClientFactory.Create(registryUrl, skipTlsVerify, authHandler);
         var registry = new Registry(_registryLogger, httpClient);
 

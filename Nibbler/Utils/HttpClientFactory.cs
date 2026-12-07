@@ -1,7 +1,6 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Net.Http;
-using System.Text;
+using System.Net.Security;
 
 namespace Nibbler.Utils
 {
@@ -25,12 +24,34 @@ namespace Nibbler.Utils
         }
 
         public HttpClient Create(Uri baseUri, bool skipTlsVerify, params DelegatingHandler[] additionalHandlers)
+            => CreateClient(baseUri, skipTlsVerify, true, additionalHandlers);
+
+        // A 307/308 can replay an OAuth form even if Authorization is stripped.
+        internal HttpClient CreateTokenClient() => CreateClient(null, false, false, null);
+
+        internal HttpClient CreateRegistryClient(Uri registry, bool skipTlsVerify, string dockerConfig,
+            bool push, ILogger logger, string username, string password)
         {
-            var primaryHandler = new HttpClientHandler();
+            if (registry.Scheme != Uri.UriSchemeHttps || skipTlsVerify)
+                return Create(registry, skipTlsVerify);
+
+            var auth = new AuthenticationHandler(registry.Authority, new DockerConfigCredentials(dockerConfig),
+                push, logger, CreateTokenClient());
+            if (!string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(password))
+                auth.SetCredentials(username, password);
+
+            return Create(registry, false, auth);
+        }
+
+        private HttpClient CreateClient(Uri baseUri, bool skipTlsVerify, bool allowRedirects, DelegatingHandler[] additionalHandlers)
+        {
+            var primaryHandler = new HttpClientHandler { AllowAutoRedirect = allowRedirects };
             primaryHandler.UseCookies = false;
             if (skipTlsVerify)
             {
-                primaryHandler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+                primaryHandler.ServerCertificateCustomValidationCallback = (request, _, _, errors) =>
+                    errors == SslPolicyErrors.None ||
+                    (baseUri != null && request.RequestUri.GetLeftPart(UriPartial.Authority) == baseUri.GetLeftPart(UriPartial.Authority));
             }
 
             HttpMessageHandler handler = primaryHandler;

@@ -1,0 +1,163 @@
+using System.Net;
+using System.Net.Http.Headers;
+using Moq;
+
+namespace Nibbler.Test;
+
+[TestClass]
+public class RegistryCredentialBoundaryTest
+{
+    private sealed class Transport(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+            => Task.FromResult(respond(request));
+    }
+
+    private static HttpResponseMessage Challenge(string scheme, string realm)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        response.Headers.WwwAuthenticate.Add(new AuthenticationHeaderValue(scheme, $"realm=\"{realm}\""));
+        return response;
+    }
+
+    [TestMethod]
+    [DataRow("Basic", "registry.example", "https://registry.example/token")]
+    [DataRow("Bearer", "registry.example", "https://registry.example/token")]
+    [DataRow("Bearer", "registry.hub.docker.com", "https://auth.docker.io/token")]
+    [DataRow("Bearer", "registry-1.docker.io", "https://auth.docker.io/token")]
+    public async Task CachedCredentialsStayAtRegistryDuringUpload(string scheme, string host, string issuer)
+    {
+        var basic = AuthenticationHandler.EncodeBasicCredentials("user", "fixture");
+        using var tokens = new HttpClient(new Transport(request =>
+        {
+            Assert.AreEqual(new Uri(issuer), request.RequestUri);
+            Assert.AreEqual($"Basic {basic}", request.Headers.Authorization?.ToString());
+            return new(HttpStatusCode.OK) { Content = new StringContent("""{"token":"test-token"}""") };
+        }));
+        var auth = new AuthenticationHandler(host, null, true, NullLogger.Instance, tokens);
+        auth.SetCredentials("user", "fixture");
+        int registryRequests = 0, storageRequests = 0;
+        var storage = new Uri("https://storage.example/upload?signature=test");
+        auth.InnerHandler = new Transport(request =>
+        {
+            if (request.RequestUri.Host == host)
+            {
+                if (++registryRequests == 1) return Challenge(scheme, issuer);
+                Assert.AreEqual(scheme == "Basic" ? $"Basic {basic}" : "Bearer test-token",
+                    request.Headers.Authorization?.ToString());
+                return new(HttpStatusCode.Accepted) { Headers = { Location = storage } };
+            }
+            storageRequests++;
+            Assert.AreEqual(HttpMethod.Put, request.Method);
+            Assert.AreEqual(new Uri(storage + "&digest=sha256:test"), request.RequestUri);
+            Assert.IsNull(request.Headers.Authorization);
+            return new(HttpStatusCode.Created);
+        });
+        using var client = new HttpClient(auth) { BaseAddress = new Uri($"https://{host}") };
+        var registry = new Registry(NullLogger.Instance, client);
+        var url = await registry.StartUpload("image");
+        using var stream = new MemoryStream();
+        await registry.UploadBlob(url, "sha256:test", stream, 0);
+        await registry.StartUpload("image");
+        Assert.AreEqual(3, registryRequests);
+        Assert.AreEqual(1, storageRequests);
+    }
+
+    [TestMethod]
+    [DataRow("https://storage.example/v2/", null, "Basic", "registry")]
+    [DataRow("https://registry.example:444/v2/", null, "Basic", "registry")]
+    [DataRow("http://registry.example/v2/", null, "Basic", "registry")]
+    [DataRow("https://registry.example/v2/", "https://storage.example/final", "Basic", "registry")]
+    [DataRow("https://registry.example/v2/", null, "Bearer", "http://registry.example/token")]
+    [DataRow("https://registry.example/v2/", null, "Bearer", "https://registry.example:444/token")]
+    [DataRow("https://registry.example/v2/", null, "Bearer", "https://auth.docker.io/token")]
+    [DataRow("https://registry.example/v2/", null, "Bearer", "/token")]
+    public async Task UntrustedChallengeIsNotAnswered(string url, string effectiveUrl, string scheme, string realm)
+    {
+        var config = new Mock<DockerConfigCredentials>(MockBehavior.Strict);
+        using var tokens = new HttpClient(new Transport(_ => throw new AssertFailedException("Unexpected token request")));
+        var auth = new AuthenticationHandler("registry.example", config.Object, false, NullLogger.Instance, tokens);
+        var sends = 0;
+        auth.InnerHandler = new Transport(request =>
+        {
+            sends++;
+            Assert.IsNull(request.Headers.Authorization);
+            var response = Challenge(scheme, realm);
+            if (effectiveUrl != null)
+                response.RequestMessage = new HttpRequestMessage(HttpMethod.Get, effectiveUrl);
+            return response;
+        });
+        using var client = new HttpClient(auth);
+        using var response = await client.GetAsync(url);
+        Assert.AreEqual(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.AreEqual(1, sends);
+        config.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    public async Task RefreshTokenIsNotReusedAtAnotherTrustedIssuer()
+    {
+        const string host = "registry-1.docker.io";
+        int exchanges = 0, requests = 0;
+        using var tokens = new HttpClient(new Transport(request =>
+        {
+            exchanges++;
+            Assert.AreEqual(exchanges == 1 ? "auth.docker.io" : host, request.RequestUri.Host);
+            Assert.AreEqual(HttpMethod.Get, request.Method);
+            Assert.IsNull(request.Content);
+            return new(HttpStatusCode.OK) { Content = new StringContent("""{"token":"test","refresh_token":"fixture"}""") };
+        }));
+        var auth = new AuthenticationHandler(host, null, false, NullLogger.Instance, tokens);
+        auth.InnerHandler = new Transport(_ =>
+        {
+            requests++;
+            if (requests == 1 || requests == 3)
+            {
+                string issuer = requests == 1 ? "auth.docker.io" : host;
+                var response = new HttpResponseMessage(HttpStatusCode.Unauthorized);
+                response.Headers.WwwAuthenticate.Add(new("Bearer", $"realm=\"https://{issuer}/token\",scope=\"repository:image{requests}:pull\""));
+                return response;
+            }
+            return new(HttpStatusCode.OK);
+        });
+        using var client = new HttpClient(auth) { BaseAddress = new Uri($"https://{host}") };
+        using var first = await client.GetAsync("/v2/");
+        using var second = await client.GetAsync("/v2/");
+        first.EnsureSuccessStatusCode();
+        second.EnsureSuccessStatusCode();
+        Assert.AreEqual(2, exchanges);
+    }
+
+    [TestMethod]
+    [DataRow("https://registry.example", "http://registry.example/upload")]
+    [DataRow("http://localhost:5000", "http://storage.example/upload")]
+    public async Task RefusesInsecureUploadLocation(string registryUrl, string location)
+    {
+        using var client = new HttpClient(new Transport(_ => throw new AssertFailedException("Unexpected upload")))
+        {
+            BaseAddress = new Uri(registryUrl)
+        };
+        var registry = new Registry(NullLogger.Instance, client);
+        using var stream = new MemoryStream();
+        await Assert.ThrowsExactlyAsync<HttpRequestException>(() => registry.UploadBlob(location, "test", stream, 0));
+    }
+
+    [TestMethod]
+    public async Task PlainHttpLocalUploadUsesRelativeLocationAnonymously()
+    {
+        var auth = new AuthenticationHandler("localhost:5000", null, true, NullLogger.Instance, null);
+        auth.SetCredentials("user", "fixture");
+        auth.InnerHandler = new Transport(request =>
+        {
+            Assert.IsNull(request.Headers.Authorization);
+            if (request.Method == HttpMethod.Post)
+                return new(HttpStatusCode.Accepted) { Headers = { Location = new Uri("session", UriKind.Relative) } };
+            Assert.AreEqual(new Uri("http://localhost:5000/v2/image/blobs/uploads/session?digest=test"), request.RequestUri);
+            return new(HttpStatusCode.Created);
+        });
+        using var client = new HttpClient(auth) { BaseAddress = new Uri("http://localhost:5000") };
+        var registry = new Registry(NullLogger.Instance, client);
+        using var stream = new MemoryStream();
+        await registry.UploadBlob(await registry.StartUpload("image"), "test", stream, 0);
+    }
+}

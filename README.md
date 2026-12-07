@@ -175,6 +175,9 @@ nibbler \
   - Files added are always set with same modified date (2000-01-01)
   - Can be overwrittern with "--non-reproducible"
 - Uses docker-config.json for authentication.
+  - Registry credentials are used only for the configured HTTPS host and port with certificate verification enabled. HTTP and `--skip-tls-verify` registries remain usable anonymously.
+  - Bearer token requests must use the registry's own HTTPS origin. Docker Hub (`registry.hub.docker.com` or `registry-1.docker.io`, standard HTTPS port) may also use `https://auth.docker.io`. Other external token issuers are not currently supported. Token endpoints must not redirect.
+  - HTTPS storage URLs may receive blob transfers, but not registry authorization. A storage server must accept the request anonymously or supply a signed URL rather than challenge for registry credentials.
 - Uses "./.nibbler" to store layers
   - Folder is not cleaned up. Can be overwritten with "--temp-folder"
 - Can store images locally, in a proprietary format, and be used to copy images

@@ -44,14 +44,14 @@ public class AuthenticationTest
         string password = "password1";
         var expectedAuth = AuthenticationHandler.EncodeBasicCredentials(username, password);
 
-        var handler = new AuthenticationHandler(null, null, false, NullLogger.Instance, null);
+        var handler = new AuthenticationHandler("registry.example", null, false, NullLogger.Instance, null);
         handler.SetCredentials(username, password);
 
         var fakeHandler = new FakeRequireAuthHandler("Basic", null, expectedAuth);
         handler.InnerHandler = fakeHandler;
 
         var invoker = new HttpMessageInvoker(handler);
-        var response = await invoker.SendAsync(new HttpRequestMessage(), CancellationToken.None);
+        var response = await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://registry.example/v2/"), CancellationToken.None);
         response.EnsureSuccessStatusCode();
     }
 
@@ -64,15 +64,15 @@ public class AuthenticationTest
         };
 
         var dockerConfigMock = new Mock<DockerConfigCredentials>();
-        dockerConfigMock.Setup(c => c.GetCredentials(null)).Returns(authConfig);
+        dockerConfigMock.Setup(c => c.GetCredentials("registry.example")).Returns(authConfig);
 
-        var handler = new AuthenticationHandler(null, dockerConfigMock.Object, false, NullLogger.Instance, null, false, null);
+        var handler = new AuthenticationHandler("registry.example", dockerConfigMock.Object, false, NullLogger.Instance, null, false, null);
 
         var fakeHandler = new FakeRequireAuthHandler("Basic", null, authConfig[DockerConfigCredentials.AuthKey]);
         handler.InnerHandler = fakeHandler;
 
         var invoker = new HttpMessageInvoker(handler);
-        var response = await invoker.SendAsync(new HttpRequestMessage(), CancellationToken.None);
+        var response = await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, "https://registry.example/v2/"), CancellationToken.None);
         response.EnsureSuccessStatusCode();
     }
 
