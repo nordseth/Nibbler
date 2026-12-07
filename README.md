@@ -60,7 +60,7 @@ Options:
   --add                   Add contents of a folder to the image 'sourceFolder:destFolder[:ownerId:groupId:permissions]'
   --addFolder             Add a folder to the image 'destFolder[:ownerId:groupId:permissions]'
   --non-reproducible      Don't produce a reproducible image
-  --ignore-file           Use ignore file, optionally specify file (default: '.dockerignore')
+  --ignore-file           Require an ignore file (default: use .dockerignore in each --add source if present)
   --label                 Add label to the image 'name=value'
   --labels                Comma separated labels to the image 'name=value,name=value'
   --env                   Add a environment variable to the image 'name=value'
@@ -128,6 +128,29 @@ Example usage:
 
 See the [nibbler-action repository](https://github.com/nordseth/nibbler-action) for more details and examples.
 
+The archive selection rules below apply to the action only when its `nibbler-version`
+selects a CLI release containing this change. Updating this repository does not
+change the binary used by an existing workflow.
+
+### Selecting files for `--add`
+
+By default, each `--add` reads `.dockerignore` in its **source folder**, not the
+repository or working directory. If absent, files are included as before. Use
+`--ignore-file=rules/custom` to select a different file instead, or bare
+`--ignore-file` to require `.dockerignore`. An explicitly requested file must
+exist for every source. The selected file itself and Nibbler's temporary folder
+are omitted. Patterns match paths relative to each source, using `/`; the matcher
+is not fully Docker-compatible. Nested `.dockerignore` files are not loaded.
+File and directory links are stored as links, not copied or traversed; linked
+source or ignore-file paths, unsupported reparse points, and targets too long
+for the tar link header are rejected. Build from a stable source folder; do not
+modify it while Nibbler is writing the layer.
+
+**Migration:** If a build previously omitted `--ignore-file`, inspect its
+source `.dockerignore` before upgrading: matching files will now be absent
+from the layer. Adjust the rules, stage the intended files in a clean source
+folder, or explicitly select an empty rules file for an unfiltered build.
+
 ## Example build script
 
 ```
@@ -155,7 +178,7 @@ nibbler \
 - Uses "./.nibbler" to store layers
   - Folder is not cleaned up. Can be overwritten with "--temp-folder"
 - Can store images locally, in a proprietary format, and be used to copy images
-- Supports ignore file with "--ignore-file". Might not be completly compadible with .dockerignore files.
+- Supports per-source [archive exclusions](#selecting-files-for---add).
   
 ## Work arounds
 

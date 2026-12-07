@@ -32,6 +32,7 @@ public class BuildRun
     public IList<AddArgument> AddFolder { get; set; } = new List<AddArgument>();
     public bool Reproducible { get; set; } = true;
     public string IgnoreFile { get; set; }
+    internal bool IgnoreFileOptional { get; set; }
 
     public bool AddGitLabels { get; set; } = false;
     public string GitRepoPath { get; set; }
@@ -279,7 +280,10 @@ public class BuildRun
     {
         var description = new StringBuilder();
         EnsureTempFolder();
-        var archive = new Archive(Path.Combine(TempFolderPath, $"{layerName}.tar.gz"), Reproducible, new[] { TempFolderPath }, IgnoreFile, Logger);
+        var archive = new Archive(Path.Combine(TempFolderPath, $"{layerName}.tar.gz"), Reproducible, new[] { TempFolderPath }, IgnoreFile, Logger)
+        {
+            IgnoreFileOptional = IgnoreFileOptional
+        };
 
         foreach (var arg in adds)
         {

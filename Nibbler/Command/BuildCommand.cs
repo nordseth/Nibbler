@@ -81,7 +81,7 @@ public class BuildCommand
         Add = app.Option("--add", "Add contents of a folder to the image 'sourceFolder:destFolder[:ownerId:groupId:permissions]'", CommandOptionType.MultipleValue);
         AddFolder = app.Option("--addFolder", "Add a folder to the image 'destFolder[:ownerId:groupId:permissions]'", CommandOptionType.MultipleValue);
         NonReproducible = app.Option("--non-reproducible", "Don't produce a reproducible image", CommandOptionType.NoValue);
-        IgnoreFile = app.Option("--ignore-file", "Use ignore file, optionally specify file (default: '.dockerignore')", CommandOptionType.SingleOrNoValue);
+        IgnoreFile = app.Option("--ignore-file", "Require an ignore file (default: use .dockerignore in each --add source if present)", CommandOptionType.SingleOrNoValue);
         Label = app.Option("--label", "Add label to the image 'name=value'", CommandOptionType.MultipleValue);
         Labels = app.Option("--labels", "Comma separated labels to the image 'name=value,name=value'", CommandOptionType.SingleValue);
         Env = app.Option("--env", "Add a environment variable to the image 'name=value'", CommandOptionType.MultipleValue);
@@ -183,7 +183,8 @@ public class BuildCommand
             run.WriteDigestFile = DigestFile.HasValue();
             run.DigestFilepath = DigestFile.Value();
             run.Reproducible = !NonReproducible.HasValue();
-            run.IgnoreFile = IgnoreFile.HasValue() ? IgnoreFile.Value() ?? DefaultIgnoreFile : null;
+            run.IgnoreFile = IgnoreFile.Value() ?? DefaultIgnoreFile;
+            run.IgnoreFileOptional = !IgnoreFile.HasValue();
 
             await run.ExecuteAsync();
 
