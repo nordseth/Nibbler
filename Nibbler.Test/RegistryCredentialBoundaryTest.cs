@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using Moq;
 
@@ -26,6 +28,49 @@ public class RegistryCredentialBoundaryTest
         var response = new HttpResponseMessage(HttpStatusCode.Unauthorized);
         response.Headers.WwwAuthenticate.Add(new AuthenticationHeaderValue(scheme, $"realm=\"{realm}\""));
         return response;
+    }
+
+    [TestMethod]
+    [DataRow(HttpStatusCode.TemporaryRedirect, "password")]
+    [DataRow(HttpStatusCode.PermanentRedirect, "refresh_token")]
+    public async Task TokenTransportDoesNotFollowOAuthPostRedirect(HttpStatusCode status, string grant)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var issuer = new TcpListener(IPAddress.Loopback, 0);
+        using var destination = new TcpListener(IPAddress.Loopback, 0);
+        issuer.Start();
+        destination.Start();
+        using var client = new HttpClientFactory(null).CreateTokenClient(useProxy: false);
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = grant, [grant] = "fixture-only"
+        });
+        var body = await form.ReadAsStringAsync();
+        var post = client.PostAsync($"http://{issuer.LocalEndpoint}/token", form, timeout.Token);
+
+        using var connection = await issuer.AcceptTcpClientAsync(timeout.Token);
+        using var stream = connection.GetStream();
+        using var reader = new StreamReader(stream, Encoding.ASCII);
+        Assert.AreEqual("POST /token HTTP/1.1", await reader.ReadLineAsync(timeout.Token));
+        while (await reader.ReadLineAsync(timeout.Token) is { Length: > 0 }) { }
+        var received = new char[body.Length];
+        Assert.AreEqual(body.Length, await reader.ReadBlockAsync(received.AsMemory(), timeout.Token));
+        Assert.AreEqual(body, new string(received));
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(
+            $"HTTP/1.1 {(int)status} Redirect\r\nLocation: http://{destination.LocalEndpoint}/other\r\nContent-Length: 0\r\n\r\n"), timeout.Token);
+
+        // The destination never accepts or answers. A completed POST with the original 3xx
+        // and no queued connection proves the transport did not replay any part of the form.
+        try
+        {
+            using var response = await post;
+            Assert.AreEqual(status, response.StatusCode);
+            Assert.IsFalse(response.IsSuccessStatusCode);
+        }
+        finally
+        {
+            Assert.IsFalse(destination.Pending(), "Token client connected to the redirect destination.");
+        }
     }
 
     [TestMethod]

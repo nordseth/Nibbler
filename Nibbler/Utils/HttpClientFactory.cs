@@ -27,7 +27,7 @@ namespace Nibbler.Utils
             => CreateClient(baseUri, skipTlsVerify, true, additionalHandlers);
 
         // A 307/308 can replay an OAuth form even if Authorization is stripped.
-        internal HttpClient CreateTokenClient() => CreateClient(null, false, false, null);
+        internal HttpClient CreateTokenClient(bool useProxy = true) => CreateClient(null, false, false, null, useProxy);
 
         internal HttpClient CreateRegistryClient(Uri registry, bool skipTlsVerify, string dockerConfig,
             bool push, ILogger logger, string username, string password)
@@ -43,9 +43,9 @@ namespace Nibbler.Utils
             return Create(registry, false, auth);
         }
 
-        private HttpClient CreateClient(Uri baseUri, bool skipTlsVerify, bool allowRedirects, DelegatingHandler[] additionalHandlers)
+        private HttpClient CreateClient(Uri baseUri, bool skipTlsVerify, bool allowRedirects, DelegatingHandler[] additionalHandlers, bool useProxy = true)
         {
-            var primaryHandler = new HttpClientHandler { AllowAutoRedirect = allowRedirects };
+            var primaryHandler = new HttpClientHandler { AllowAutoRedirect = allowRedirects, UseProxy = useProxy };
             primaryHandler.UseCookies = false;
             if (skipTlsVerify)
             {
