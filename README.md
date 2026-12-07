@@ -42,6 +42,10 @@ and trusts the registry's content-addressed storage rather than downloading them
 A tag or a local `manifest.json` alone does not authenticate the base image.
 Verification is per destination: a failed transfer can leave already-written blobs but does not
 publish that destination's manifest or roll back earlier destinations.
+Registry reads retain the HTTP client's deadline through the last body read (100 seconds by
+default, also used when the client has no timeout). If authentication requires replaying an
+already-read non-seekable layer, Nibbler opens a fresh source stream and verifies it again.
+Integrity mismatches are not retried.
 
 ```
 $ dotnet tool install --global Nibbler

@@ -89,26 +89,24 @@ namespace Nibbler.Utils
 
             var wwwAuth = response.Headers.WwwAuthenticate.First();
             _logger.LogDebug("Unauthorized, trying to authenticate");
-            bool authenticated;
             try
             {
-                authenticated = await TrySetAuthorization(wwwAuth);
+                if (!await TrySetAuthorization(wwwAuth))
+                    return response;
             }
             catch (Exception ex) when (ex is FormatException or ArgumentException or JsonException or NotSupportedException)
             {
+                response.Dispose();
                 throw new InvalidOperationException("Invalid authentication challenge, credentials, or token response.");
             }
-            if (authenticated)
+            catch
             {
-                // try again, but with authorization set
                 response.Dispose();
-                request.Headers.Authorization = _authorization;
-                return await base.SendAsync(request, cancellationToken);
+                throw;
             }
-            else
-            {
-                return response;
-            }
+            response.Dispose();
+            request.Headers.Authorization = _authorization;
+            return await base.SendAsync(request, cancellationToken);
         }
 
         private static bool SameHttpsOrigin(Uri origin, Uri destination) =>

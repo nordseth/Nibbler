@@ -7,6 +7,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 using Nibbler.Models;
 using Nibbler.Utils;
@@ -26,10 +27,16 @@ namespace Nibbler
             _logger = logger;
         }
 
-        public Task<HttpContent> GetManifest(string name, string reference) =>
-            GetManifest(name, reference, reference?.Contains(':') == true ? reference : null, null);
+        private CancellationTokenSource StartReadDeadline() =>
+            new(HttpClient.Timeout == Timeout.InfiniteTimeSpan ? TimeSpan.FromSeconds(100) : HttpClient.Timeout);
 
-        private async Task<HttpContent> GetManifest(string name, string reference, string digest, long? size)
+        public async Task<HttpContent> GetManifest(string name, string reference)
+        {
+            using var deadline = StartReadDeadline();
+            return await GetManifest(name, reference, reference?.Contains(':') == true ? reference : null, null, deadline.Token);
+        }
+
+        private async Task<HttpContent> GetManifest(string name, string reference, string digest, long? size, CancellationToken token)
         {
             if (digest != null)
                 DescriptorVerifier.Validate(digest, size);
@@ -39,12 +46,10 @@ namespace Nibbler
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(IndexV1.MimeType));
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(IndexV1.AltMimeType));
 
-            using var response = await HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            using var response = await HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             Diagnostics.CheckResponse(response);
 
-            if (size.HasValue)
-                await BufferDescriptor(response.Content, digest, size.Value);
-            var bytes = await response.Content.ReadAsByteArrayAsync();
+            var bytes = await ReadMetadata(response.Content, digest, size, token);
             DescriptorVerifier.CheckSize(digest ?? reference, size ?? response.Content.Headers.ContentLength, bytes.LongLength);
             if (digest != null || response.Headers.Contains("Docker-Content-Digest"))
             {
@@ -57,7 +62,7 @@ namespace Nibbler
             if (response.Content.Headers.ContentType?.MediaType == IndexV1.MimeType
                 || response.Content.Headers.ContentType?.MediaType == IndexV1.AltMimeType)
             {
-                return await GetManifestForIndex(name, bytes);
+                return await GetManifestForIndex(name, bytes, token);
             }
             else
             {
@@ -65,7 +70,7 @@ namespace Nibbler
             }
         }
 
-        private async Task<HttpContent> GetManifestForIndex(string name, byte[] bytes)
+        private async Task<HttpContent> GetManifestForIndex(string name, byte[] bytes, CancellationToken token)
         {
             var index = JsonSerializer.Deserialize(bytes, JsonContext.Default.IndexV1);
 
@@ -81,7 +86,7 @@ namespace Nibbler
             {
                 _logger.LogWarning($"Found Image Index, using {m.platform?.os} {m.platform?.architecture}: {m.digest}");
                 DescriptorVerifier.Validate(m.digest, m.size);
-                return await GetManifest(name, m.digest, m.digest, m.size);
+                return await GetManifest(name, m.digest, m.digest, m.size, token);
             }
             else
             {
@@ -92,25 +97,26 @@ namespace Nibbler
 
         public async Task<HttpContent> GetImageConfig(string name, string digest)
         {
-            using var response = await GetImageConfigResponse(name, digest);
-            var bytes = await response.Content.ReadAsByteArrayAsync();
+            using var deadline = StartReadDeadline();
+            using var response = await GetImageConfigResponse(name, digest, deadline.Token);
+            var bytes = await ReadMetadata(response.Content, digest, null, deadline.Token);
             DescriptorVerifier.Verify(bytes, digest, response.Content.Headers.ContentLength);
             return CopyMetadataContent(response.Content, bytes);
         }
 
         internal async Task<byte[]> GetImageConfig(string name, string digest, long size)
         {
-            using var response = await GetImageConfigResponse(name, digest);
-            await BufferDescriptor(response.Content, digest, size);
-            return await response.Content.ReadAsByteArrayAsync();
+            using var deadline = StartReadDeadline();
+            using var response = await GetImageConfigResponse(name, digest, deadline.Token);
+            return await ReadMetadata(response.Content, digest, size, deadline.Token);
         }
 
-        private async Task<HttpResponseMessage> GetImageConfigResponse(string name, string digest)
+        private async Task<HttpResponseMessage> GetImageConfigResponse(string name, string digest, CancellationToken token)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, $"/v2/{name}/blobs/{digest}");
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(ImageV1.MimeType));
 
-            var response = await HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            var response = await HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             try
             {
                 Diagnostics.CheckResponse(response);
@@ -131,17 +137,18 @@ namespace Nibbler
             return content;
         }
 
-        private static async Task BufferDescriptor(HttpContent content, string digest, long size)
+        private async Task<byte[]> ReadMetadata(HttpContent content, string digest, long? size, CancellationToken token)
         {
             if (content.Headers.ContentLength is long length)
                 DescriptorVerifier.CheckSize(digest, size, length);
-            await content.LoadIntoBufferAsync(Math.Min(size, int.MaxValue));
+            await content.LoadIntoBufferAsync(Math.Min(size ?? long.MaxValue, HttpClient.MaxResponseContentBufferSize), token);
+            return await content.ReadAsByteArrayAsync(token);
         }
 
         public async Task<string> StartUpload(string name)
         {
-            var request = new HttpRequestMessage(HttpMethod.Post, $"/v2/{name}/blobs/uploads/");
-            var response = await HttpClient.SendAsync(request);
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/v2/{name}/blobs/uploads/");
+            using var response = await HttpClient.SendAsync(request);
             Diagnostics.CheckResponse(response);
             return new Uri(response.RequestMessage?.RequestUri ?? request.RequestUri, response.Headers.Location).AbsoluteUri;
         }
@@ -165,9 +172,21 @@ namespace Nibbler
         public async Task<Stream> DownloadBlob(string name, string digest)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, $"/v2/{name}/blobs/{digest}");
-            var response = await HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
-            Diagnostics.CheckResponse(response);
-            return await response.Content.ReadAsStreamAsync();
+            var deadline = StartReadDeadline();
+            HttpResponseMessage response = null;
+            try
+            {
+                response = await HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+                Diagnostics.CheckResponse(response);
+                var body = await response.Content.ReadAsStreamAsync(deadline.Token);
+                return new ResponseBodyStream(response, body, deadline);
+            }
+            catch
+            {
+                response?.Dispose();
+                deadline.Dispose();
+                throw;
+            }
         }
 
         public async Task MountBlob(string name, string digest, string fromName)
