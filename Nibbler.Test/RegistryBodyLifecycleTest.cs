@@ -44,8 +44,17 @@ public class RegistryBodyLifecycleTest
                     break;
             }
         }
-        await Assert.ThrowsAsync<OperationCanceledException>(() => Consume().WaitAsync(TimeSpan.FromSeconds(5)));
-        Assert.IsTrue(body.ReadStarted);
+        if (operation == "error body")
+        {
+            var error = await Assert.ThrowsExactlyAsync<HttpRequestException>(() => Consume().WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.AreEqual(HttpStatusCode.BadGateway, error.StatusCode);
+            Assert.IsFalse(body.ReadStarted);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<OperationCanceledException>(() => Consume().WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(body.ReadStarted);
+        }
         Assert.IsTrue(body.Disposed);
     }
 

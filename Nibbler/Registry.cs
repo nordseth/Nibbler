@@ -84,8 +84,8 @@ namespace Nibbler
 
             if (m != null)
             {
-                _logger.LogWarning($"Found Image Index, using {m.platform?.os} {m.platform?.architecture}: {m.digest}");
                 DescriptorVerifier.Validate(m.digest, m.size);
+                _logger.LogWarning($"Found Image Index, using manifest {m.digest}");
                 return await GetManifest(name, m.digest, m.digest, m.size, token);
             }
             else

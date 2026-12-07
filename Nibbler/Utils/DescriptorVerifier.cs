@@ -12,7 +12,7 @@ internal static class DescriptorVerifier
     {
         if (digest is not { Length: 71 } || !digest.StartsWith("sha256:", StringComparison.Ordinal)
             || digest.AsSpan(7).ContainsAnyExcept("0123456789abcdef"))
-            throw new InvalidDataException($"Invalid or unsupported OCI digest: {digest}");
+            throw new InvalidDataException("Invalid or unsupported OCI digest.");
         if (size < 0)
             throw new InvalidDataException($"Invalid descriptor size for {digest}: {size}");
     }
@@ -20,13 +20,13 @@ internal static class DescriptorVerifier
     internal static void CheckSize(string digest, long? expected, long actual)
     {
         if (expected.HasValue && expected.Value != actual)
-            throw new InvalidDataException($"Size mismatch for {digest}: expected {expected}, got {actual}");
+            throw new InvalidDataException($"OCI size mismatch: expected {expected}, got {actual}");
     }
 
     internal static void CheckDigest(string expected, string actual)
     {
         if (actual != expected)
-            throw new InvalidDataException($"Digest mismatch: expected {expected}, got {actual}");
+            throw new InvalidDataException("OCI digest mismatch.");
     }
 
     internal static void Verify(byte[] bytes, string digest, long? size = null)

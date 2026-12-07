@@ -12,8 +12,13 @@ public class RegistryCredentialBoundaryTest
 {
     private sealed class Transport(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
-            => Task.FromResult(respond(request));
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var response = respond(request);
+            if (request.Method == HttpMethod.Put && response.IsSuccessStatusCode)
+                await request.Content!.CopyToAsync(Stream.Null, token);
+            return response;
+        }
     }
 
     private sealed class ConfigFile : IDisposable
@@ -90,6 +95,8 @@ public class RegistryCredentialBoundaryTest
         var auth = new AuthenticationHandler(host, null, true, NullLogger.Instance, tokens);
         auth.SetCredentials("user", "fixture");
         int registryRequests = 0, storageRequests = 0;
+        var payload = "verified blob"u8.ToArray();
+        var digest = payload.Digest();
         var storage = new Uri("https://storage.example/upload?signature=test");
         auth.InnerHandler = new Transport(request =>
         {
@@ -102,15 +109,15 @@ public class RegistryCredentialBoundaryTest
             }
             storageRequests++;
             Assert.AreEqual(HttpMethod.Put, request.Method);
-            Assert.AreEqual(new Uri(storage + "&digest=sha256:test"), request.RequestUri);
+            Assert.AreEqual(new Uri(storage + "&digest=" + digest), request.RequestUri);
             Assert.IsNull(request.Headers.Authorization);
             return new(HttpStatusCode.Created);
         });
         using var client = new HttpClient(auth) { BaseAddress = new Uri($"https://{host}") };
         var registry = new Registry(NullLogger.Instance, client);
         var url = await registry.StartUpload("image");
-        using var stream = new MemoryStream();
-        await registry.UploadBlob(url, "sha256:test", stream, 0);
+        using var stream = new MemoryStream(payload);
+        await registry.UploadBlob(url, digest, stream, payload.Length);
         await registry.StartUpload("image");
         Assert.AreEqual(3, registryRequests);
         Assert.AreEqual(1, storageRequests);
@@ -243,12 +250,13 @@ public class RegistryCredentialBoundaryTest
         };
         var registry = new Registry(NullLogger.Instance, client);
         using var stream = new MemoryStream();
-        await Assert.ThrowsExactlyAsync<HttpRequestException>(() => registry.UploadBlob(location, "test", stream, 0));
+        await Assert.ThrowsExactlyAsync<HttpRequestException>(() => registry.UploadBlob(location, Array.Empty<byte>().Digest(), stream, 0));
     }
 
     [TestMethod]
     public async Task PlainHttpLocalUploadUsesRelativeLocationAnonymously()
     {
+        var digest = Array.Empty<byte>().Digest();
         var auth = new AuthenticationHandler("localhost:5000", null, true, NullLogger.Instance, null);
         auth.SetCredentials("user", "fixture");
         auth.InnerHandler = new Transport(request =>
@@ -256,12 +264,12 @@ public class RegistryCredentialBoundaryTest
             Assert.IsNull(request.Headers.Authorization);
             if (request.Method == HttpMethod.Post)
                 return new(HttpStatusCode.Accepted) { Headers = { Location = new Uri("session", UriKind.Relative) } };
-            Assert.AreEqual(new Uri("http://localhost:5000/v2/image/blobs/uploads/session?digest=test"), request.RequestUri);
+            Assert.AreEqual(new Uri($"http://localhost:5000/v2/image/blobs/uploads/session?digest={digest}"), request.RequestUri);
             return new(HttpStatusCode.Created);
         });
         using var client = new HttpClient(auth) { BaseAddress = new Uri("http://localhost:5000") };
         var registry = new Registry(NullLogger.Instance, client);
         using var stream = new MemoryStream();
-        await registry.UploadBlob(await registry.StartUpload("image"), "test", stream, 0);
+        await registry.UploadBlob(await registry.StartUpload("image"), digest, stream, 0);
     }
 }
