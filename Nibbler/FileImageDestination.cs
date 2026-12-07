@@ -44,8 +44,10 @@ namespace Nibbler
             var missingLayers = new List<ManifestV2Layer>();
             foreach (var layer in manifest.layers)
             {
-                var toAdd = _addedLayers.Any(x => x.Digest.Equals(layer.digest));
-                if (!toAdd)
+                var added = _addedLayers.FirstOrDefault(x => x.Digest.Equals(layer.digest));
+                if (added != null)
+                    DescriptorVerifier.CheckSize(layer.digest, layer.size, added.Size);
+                else
                 {
                     missingLayers.Add(layer);
                 }
@@ -71,11 +73,9 @@ namespace Nibbler
             var digest = config?.digest;
             FileHelper.ValidateFileDigest(digest);
             CheckFolder();
-
             using (var stream = configStream())
-            using (var configFile = File.Open(LocalImageFiles.BlobPath(_path, digest), FileMode.CreateNew))
             {
-                await stream.CopyToAsync(configFile);
+                await WriteBlob(stream, config.digest, config.size);
             }
 
             _logger.LogDebug($"Wrote image config {config.digest}");
@@ -91,9 +91,8 @@ namespace Nibbler
             foreach (var layer in layers)
             {
                 using (var stream = await imageSource.GetBlob(layer.digest))
-                using (var layerFile = File.Open(LocalImageFiles.BlobPath(_path, layer.digest), FileMode.CreateNew))
                 {
-                    await stream.CopyToAsync(layerFile);
+                    await WriteBlob(stream, layer.digest, layer.size);
                 }
 
                 _logger.LogDebug($"Downloaded layer {layer.digest}, {layer.size} bytes.");
@@ -110,12 +109,28 @@ namespace Nibbler
             foreach (var layer in layers)
             {
                 using (var stream = layerStream($"{layer.Name}.tar.gz"))
-                using (var layerFile = File.Open(LocalImageFiles.BlobPath(_path, layer.Digest), FileMode.CreateNew))
                 {
-                    await stream.CopyToAsync(layerFile);
+                    await WriteBlob(stream, layer.Digest, layer.Size);
                 }
 
                 _logger.LogDebug($"Wrote layer {layer.Digest}");
+            }
+        }
+
+        private async Task WriteBlob(Stream stream, string digest, long size)
+        {
+            DescriptorVerifier.Validate(digest, size);
+            string path = LocalImageFiles.BlobPath(_path, digest);
+            var file = File.Open(path, FileMode.CreateNew);
+            try
+            {
+                using (file)
+                    await DescriptorVerifier.CopyAsync(stream, file, digest, size);
+            }
+            catch
+            {
+                File.Delete(LocalImageFiles.BlobPath(_path, digest));
+                throw;
             }
         }
 

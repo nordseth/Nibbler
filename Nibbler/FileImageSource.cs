@@ -41,22 +41,19 @@ namespace Nibbler
 
             var manifestBytes = await File.ReadAllBytesAsync(LocalImageFiles.ManifestPath(_path));
 
-            var image = await Image.LoadMetadata(new ByteContentWrapper(manifestBytes, Encoding.UTF8), GetBlobContent,
-                LocalImageFiles.ValidateManifest);
+            var image = await Image.LoadMetadata(manifestBytes, async descriptor =>
+            {
+                using var stream = await GetBlob(descriptor.digest);
+                DescriptorVerifier.CheckSize(descriptor.digest, descriptor.size, stream.Length);
+                var bytes = new byte[checked((int)descriptor.size)];
+                await stream.ReadExactlyAsync(bytes);
+                return bytes;
+            }, LocalImageFiles.ValidateManifest);
 
             _logger.LogDebug($"Loaded image mata data from file {_path} with image digest: {image.ManifestDigest}");
             
             return image;
         }
 
-        private async Task<IContents> GetBlobContent(string digest)
-        {
-            using (var blob = await GetBlob(digest))
-            using (var ms = new MemoryStream())
-            {
-                blob.CopyTo(ms);
-                return new ByteContentWrapper(ms.ToArray(), Encoding.UTF8);
-            }
-        }
     }
 }

@@ -38,9 +38,9 @@ namespace Nibbler
 
         public async Task<Image> LoadImageMetadata()
         {
-            var manifestContent = await Registry.GetManifest(_imageName, _imageRef);
+            using var manifestContent = await Registry.GetManifest(_imageName, _imageRef);
 
-            var image = await Image.LoadMetadata(new HttpContentWrapper(manifestContent), GetImageConfig);
+            var image = await Image.LoadMetadata(await manifestContent.ReadAsByteArrayAsync(), GetImageConfig);
 
             return image;
         }
@@ -50,11 +50,8 @@ namespace Nibbler
             return Registry.DownloadBlob(_imageName, digest);
         }
 
-        private async Task<IContents> GetImageConfig(string digest)
-        {
-            var contents = await Registry.GetImageConfig(_imageName, digest);
-            return new HttpContentWrapper(contents);
-        }
+        private Task<byte[]> GetImageConfig(ManifestV2Layer descriptor) =>
+            Registry.GetImageConfig(_imageName, descriptor.digest, descriptor.size);
 
         public static RegistryImageSource Create(string image, string username, string password, bool insecure, bool skipTlsVerify, string dockerConfig, ILogger logger, HttpClientFactory httpClientFactory)
         {

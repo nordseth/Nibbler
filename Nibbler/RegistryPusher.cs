@@ -31,6 +31,8 @@ namespace Nibbler
         public async Task<bool> CheckConfigExists(ManifestV2 manifest)
         {
             var configExists = await Registry.BlobExists(_targetImageName, manifest.config.digest);
+            if (configExists.HasValue)
+                DescriptorVerifier.CheckSize(manifest.config.digest, manifest.config.size, configExists.Value);
             _logger.LogDebug($"config {manifest.config.digest} ({manifest.config.size}) - {(configExists.HasValue ? "Exists" : "To be uploaded")}");
 
             return configExists.HasValue;
@@ -43,7 +45,12 @@ namespace Nibbler
             {
                 var existsBlobSize = await Registry.BlobExists(_targetImageName, layer.digest);
                 var exists = existsBlobSize.HasValue;
-                var toAdd = _addedLayers.Any(x => x.Digest.Equals(layer.digest));
+                if (exists)
+                    DescriptorVerifier.CheckSize(layer.digest, layer.size, existsBlobSize.Value);
+                var added = _addedLayers.FirstOrDefault(x => x.Digest.Equals(layer.digest));
+                var toAdd = added != null;
+                if (toAdd)
+                    DescriptorVerifier.CheckSize(layer.digest, layer.size, added.Size);
                 if (!exists && !toAdd)
                 {
                     missingLayers.Add(layer);

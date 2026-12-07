@@ -33,6 +33,16 @@ Nibbler is language agnostic, and can be used for creating images for other plat
 
 ## Usage
 
+Pin a base image with `--from-image registry.example:5000/team/image@sha256:<64 lowercase hex digits>`.
+With `image:tag@sha256:...`, the digest selects the image, not the tag. Nibbler verifies the
+pin against the raw manifest (or index), then checks the selected child, config and transferred
+layers against their SHA-256 digests and byte lengths before publishing the destination manifest.
+For blobs already present at the destination registry, Nibbler checks the size reported by HEAD
+and trusts the registry's content-addressed storage rather than downloading them again.
+A tag or a local `manifest.json` alone does not authenticate the base image.
+Verification is per destination: a failed transfer can leave already-written blobs but does not
+publish that destination's manifest or roll back earlier destinations.
+
 ```
 $ dotnet tool install --global Nibbler
 $ nibbler --help
