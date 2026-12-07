@@ -1,5 +1,7 @@
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Text.Json;
+using Nibbler.Utils;
 
 namespace Nibbler.Test;
 
@@ -14,8 +16,11 @@ public class ArchiveSelectionTest
     public void SetUp()
     {
         Directory.CreateDirectory(Source);
-        File.WriteAllText(Path.Combine(_work, "manifest.json"), """{"config":{"digest":"sha256:base"}}""");
-        File.WriteAllText(Path.Combine(_work, "sha256_base"), """{"rootfs":{"diff_ids":[]},"history":[]}""");
+        var config = """{"rootfs":{"diff_ids":[]},"history":[]}"""u8.ToArray();
+        var digest = config.Digest();
+        File.WriteAllBytes(Path.Combine(_work, FileHelper.DigestToFilename(digest)), config);
+        File.WriteAllText(Path.Combine(_work, "manifest.json"),
+            JsonSerializer.Serialize(new { config = new { digest, size = config.Length } }));
     }
 
     [TestCleanup]
