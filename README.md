@@ -96,7 +96,7 @@ Nibbler supports a `login` command to store credentials in your docker config fi
 nibbler login <registry> -u <username> -p <password> [--docker-config <path>]
 ```
 
-This stores credentials in `~/.docker/config.json` (or a custom location) that will be used automatically by the build command, so you don't need to specify `--from-username`/`--from-password` or `--to-username`/`--to-password`.
+The CLI stores credentials in `~/.docker/config.json` by default. If you choose a custom location, pass the same `--docker-config` path to the build. With a matching config entry, you don't need `--from-username`/`--from-password` or `--to-username`/`--to-password`.
 
 You can authenticate with multiple registries by running the login command multiple times.
 
@@ -106,23 +106,23 @@ Nibbler is available as a GitHub Action for easy integration into CI/CD workflow
 
 The action includes:
 - **Main action** - Build and push images using Nibbler
-- **Login sub-action** - Authenticate to container registries
+- **Login sub-action** - Prepare registry credentials for later Nibbler build steps in the same job. Unlike `nibbler login`, it does not download or run the CLI. It writes a private Docker-format config under `RUNNER_TEMP`, not `~/.docker/config.json`. The build action passes that file to the CLI, and the login post-step removes it at job end.
 - **Metadata sub-action** - Generate image tags and labels from Git refs
 
-Example usage:
+Example usage (both steps pin the same action revision):
 ```yaml
-- uses: nordseth/nibbler-action/login@v1
+- uses: nordseth/nibbler-action/login@f7c3ecc5dd3b5708c509caead28544be6e0fbb79
   with:
     registry: my-registry.com
     username: ${{ secrets.REGISTRY_USERNAME }}
     password: ${{ secrets.REGISTRY_PASSWORD }}
 
-- uses: nordseth/nibbler-action@v1
+- uses: nordseth/nibbler-action@f7c3ecc5dd3b5708c509caead28544be6e0fbb79
   with:
     from-image: mcr.microsoft.com/dotnet/aspnet:10.0
-    to-image: my-registry.com/repo/image:latest
-    add: artifacts:/home/app
-    workdir: /home/app
+    to-images: my-registry.com/repo/image:latest
+    artifacts: artifacts
+    app-path: /home/app
     entrypoint: dotnet MyApp.dll
 ```
 
