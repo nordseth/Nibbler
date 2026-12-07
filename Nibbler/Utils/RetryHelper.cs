@@ -1,4 +1,5 @@
 ﻿using System;
+using System.IO;
 using System.Threading.Tasks;
 
 namespace Nibbler.Utils
@@ -15,7 +16,7 @@ namespace Nibbler.Utils
                     await action();
                     return;
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex.GetBaseException() is not InvalidDataException)
                 {
                     if (tries >= times)
                     {

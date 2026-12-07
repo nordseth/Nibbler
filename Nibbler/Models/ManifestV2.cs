@@ -43,6 +43,7 @@ namespace Nibbler.Models
         public const string AltMediaType = "application/vnd.docker.image.rootfs.diff.tar.gzip";
 
         public string mediaType { get; set; } = AltMediaType;
+        [System.Text.Json.Serialization.JsonRequired]
         public long size { get; set; }
         public string digest { get; set; }
         public List<string> urls { get; set; }

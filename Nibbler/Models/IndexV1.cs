@@ -28,6 +28,7 @@ namespace Nibbler.Models
     {
         public string mediaType { get; set; } = ManifestV2.MimeType;
         public string digest { get; set; } 
+        [System.Text.Json.Serialization.JsonRequired]
         public long size { get; set; }
         public List<string> urls { get; set; }
         public Dictionary<string, string> annotations { get; set; }

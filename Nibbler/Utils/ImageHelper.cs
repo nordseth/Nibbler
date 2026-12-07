@@ -16,42 +16,23 @@ namespace Nibbler.Utils
                 path = path.Substring(1);
             }
 
-            var splitTag = path.Split(new[] { ':' }, 2);
-            var splitDigest = path.Split(new[] { '@' }, 2);
-
-            if (splitTag.Length > 1)
-            {
-                return splitTag[0];
-            }
-            else if (splitDigest.Length > 1)
-            {
-                return splitDigest[0];
-            }
-            else
-            {
-                return path;
-            }
+            int end = path.IndexOfAny([':', '@']);
+            return end < 0 ? path : path[..end];
         }
 
         public static string GetImageReference(string image)
         {
             var tmpUri = new Uri($"https://{image}");
             var path = tmpUri.PathAndQuery;
-            var splitTag = path.Split(new[] { ':' }, 2);
-            var splitDigest = path.Split(new[] { '@' }, 2);
-
-            if (splitTag.Length > 1)
+            int pin = path.IndexOf('@');
+            if (pin >= 0)
             {
-                return splitTag[1];
+                string digest = path[(pin + 1)..];
+                DescriptorVerifier.Validate(digest);
+                return digest;
             }
-            else if (splitDigest.Length > 1)
-            {
-                return splitDigest[1];
-            }
-            else
-            {
-                return null;
-            }
+            int tag = path.IndexOf(':');
+            return tag < 0 ? null : path[(tag + 1)..];
         }
 
         public static string GetRegistryName(string image)

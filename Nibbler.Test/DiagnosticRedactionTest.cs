@@ -134,6 +134,26 @@ public class DiagnosticRedactionTest
     }
 
     [TestMethod]
+    public async Task DigestHeaderMismatchDoesNotEchoRegistrySuppliedValue()
+    {
+        using var client = new HttpClient(new Handler(_ =>
+        {
+            var response = new HttpResponseMessage { Content = new ByteArrayContent("{}"u8.ToArray()) };
+            response.Headers.Add("Docker-Content-Digest", Marker);
+            return response;
+        })) { BaseAddress = new Uri("https://registry.example") };
+        var logger = new Logger("REG", true, true);
+        var registry = new Registry(logger, client);
+        var output = await Capture(async () =>
+        {
+            var error = await Assert.ThrowsExactlyAsync<InvalidDataException>(() => registry.GetManifest("image", "latest"));
+            Diagnostics.ReportError(error, logger);
+        });
+        StringAssert.Contains(output, "digest mismatch");
+        Assert.DoesNotContain(Marker, output);
+    }
+
+    [TestMethod]
     public async Task ConfigChangesRetainValuesInImageOnly()
     {
         var folder = Directory.CreateDirectory($"redaction-test-{Guid.NewGuid():N}");
@@ -141,7 +161,7 @@ public class DiagnosticRedactionTest
         {
             var config = """{"history":[]}"""u8.ToArray();
             var digest = config.Digest();
-            File.WriteAllText(Path.Combine(folder.FullName, "manifest.json"), $$$"""{"config":{"digest":"{{{digest}}}"}}""");
+            File.WriteAllText(Path.Combine(folder.FullName, "manifest.json"), $$$"""{"config":{"digest":"{{{digest}}}","size":{{{config.Length}}}}}""");
             File.WriteAllBytes(Path.Combine(folder.FullName, FileHelper.DigestToFilename(digest)), config);
             var run = new BuildRun(debug: true, trace: true);
             run.SetFileImageSource(folder.FullName);

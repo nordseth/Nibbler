@@ -24,10 +24,10 @@ public class LocalImageFileTest
         var layer = "layer data"u8.ToArray();
         var manifest = new ManifestV2
         {
-            config = new() { digest = config.Digest() },
-            layers = [new() { digest = layer.Digest() }]
+            config = new() { digest = config.Digest(), size = config.Length },
+            layers = [new() { digest = layer.Digest(), size = layer.Length }]
         };
-        var destination = new FileImageDestination(Root, [new() { Digest = layer.Digest() }], NullLogger.Instance);
+        var destination = new FileImageDestination(Root, [new() { Digest = layer.Digest(), Size = layer.Length }], NullLogger.Instance);
         await destination.PushConfig(manifest.config, () => new MemoryStream(config));
         await destination.PushLayers(_ => new MemoryStream(layer));
         await destination.PushManifest(manifest.mediaType, () => new MemoryStream(Encoding.UTF8.GetBytes(manifest.ToJson())));

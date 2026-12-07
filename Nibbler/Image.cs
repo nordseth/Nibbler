@@ -32,18 +32,26 @@ namespace Nibbler
         internal static async Task<Image> LoadMetadata(IContents manifestContent, Func<string, Task<IContents>> getConfig,
             Action<ManifestV2> validateManifest)
         {
+            return await LoadMetadata(await manifestContent.ReadBytesAsync(),
+                async descriptor => await (await getConfig(descriptor.digest)).ReadBytesAsync(), validateManifest);
+        }
+
+        internal static async Task<Image> LoadMetadata(byte[] manifestBytes, Func<ManifestV2Layer, Task<byte[]>> getConfig,
+            Action<ManifestV2> validateManifest = null)
+        {
             var image = new Image();
 
-            image.ManifestBytes = await manifestContent.ReadBytesAsync();
+            image.ManifestBytes = manifestBytes;
             image.ManifestDigest = FileHelper.Digest(image.ManifestBytes);
-            var manifestJson = await manifestContent.ReadStringAsync();
-            image.Manifest = JsonSerializer.Deserialize(manifestJson, JsonContext.Default.ManifestV2);
+            image.Manifest = JsonSerializer.Deserialize(image.ManifestBytes, JsonContext.Default.ManifestV2);
             validateManifest?.Invoke(image.Manifest);
+            DescriptorVerifier.Validate(image.Manifest.config.digest, image.Manifest.config.size);
+            foreach (var layer in image.Manifest.layers)
+                DescriptorVerifier.Validate(layer.digest, layer.size);
 
-            var imageConfigContent = await getConfig(image.Manifest.config.digest);
-            image.ConfigBytes = await imageConfigContent.ReadBytesAsync();
-            var configJson = await imageConfigContent.ReadStringAsync();
-            image.Config = JsonSerializer.Deserialize(configJson, JsonContext.Default.ImageV1);
+            image.ConfigBytes = await getConfig(image.Manifest.config);
+            DescriptorVerifier.Verify(image.ConfigBytes, image.Manifest.config.digest, image.Manifest.config.size);
+            image.Config = JsonSerializer.Deserialize(image.ConfigBytes, JsonContext.Default.ImageV1);
 
             image.ManifestUpdated = false;
             return image;
