@@ -96,7 +96,7 @@ namespace Nibbler
                     await stream.CopyToAsync(layerFile);
                 }
 
-                _logger.LogDebug($"Downladed layer from {imageSource.Name} - {layer.digest}, {layer.size} bytes.");
+                _logger.LogDebug($"Downloaded layer {layer.digest}, {layer.size} bytes.");
             }
         }
 

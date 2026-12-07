@@ -1,7 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace Nibbler.Utils
@@ -26,8 +23,7 @@ namespace Nibbler.Utils
                     }
                     else
                     {
-                        var msg = JsonSerializer.Serialize(ex.Message, JsonContext.Default.String);
-                        logger.LogWarning($"failed, but will retry! error: {msg}");
+                        logger.LogWarning($"failed, but will retry ({ex.GetType().Name})");
 
                         tries++;
                     }

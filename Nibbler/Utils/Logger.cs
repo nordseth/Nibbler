@@ -38,7 +38,7 @@ namespace Nibbler.Utils
         {
             if (DebugEnabled)
             {
-                Console.WriteLine($"[{Name}] {message}: {ex}");
+                Console.WriteLine($"[{Name}] {message}: {ex.GetType().Name}{Environment.NewLine}{ex.StackTrace}");
             }
         }
 

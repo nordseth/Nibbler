@@ -1,9 +1,5 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
+﻿using System.Diagnostics;
 using System.Net.Http;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -21,10 +17,10 @@ namespace Nibbler.Utils
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            _logger.LogTrace($"Request: {request.Method} {request.RequestUri}");
-            foreach (var h in request.Headers)
+            _logger.LogTrace($"Request: {request.Method} {Diagnostics.Endpoint(request.RequestUri)}");
+            foreach (var h in request.Headers.NonValidated)
             {
-                _logger.LogTrace($"  {h.Key}={string.Join(", ", h.Value)}");
+                _logger.LogTrace($"  {h.Key}=[redacted]");
             }
 
             var stopwatch = Stopwatch.StartNew();
@@ -32,9 +28,9 @@ namespace Nibbler.Utils
             var response = await base.SendAsync(request, cancellationToken);
 
             _logger.LogTrace($"Response: {(int)response.StatusCode} in {stopwatch.ElapsedMilliseconds} ms");
-            foreach (var h in response.Headers)
+            foreach (var h in response.Headers.NonValidated)
             {
-                _logger.LogTrace($"  {h.Key}={string.Join(", ", h.Value)}");
+                _logger.LogTrace($"  {h.Key}=[redacted]");
             }
 
             return response;

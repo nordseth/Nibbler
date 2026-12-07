@@ -103,7 +103,7 @@ namespace Nibbler
                 async () =>
                 {
                     var uploadUri = await GetUploadUri();
-                    _logger.LogDebug($"copy layer from {imageSource.Name} - {layer.digest}, {layer.size} bytes.");
+                    _logger.LogDebug($"copy layer {layer.digest}, {layer.size} bytes.");
 
                     using (var stream = await imageSource.GetBlob(layer.digest))
                     {
@@ -154,7 +154,7 @@ namespace Nibbler
 
                     using (var stream = manifestStream())
                     {
-                        _logger.LogDebug($"uploading manifest {_targetImageName}:{destImageRef}");
+                        _logger.LogDebug($"uploading manifest to {Diagnostics.Endpoint(Registry.BaseUri)}");
 
                         await Registry.UploadManifest(_targetImageName, destImageRef, mediaType, stream);
                     }

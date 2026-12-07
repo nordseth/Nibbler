@@ -27,7 +27,7 @@ namespace Nibbler
 
         public async Task<Image> LoadImage()
         {
-            _logger.LogDebug($"--from-image {Registry.BaseUri}, {_imageName}, {_imageRef}");
+            _logger.LogDebug($"Loading source manifest from {Diagnostics.Endpoint(Registry.BaseUri)}");
 
             var image = await LoadImageMetadata();
 
