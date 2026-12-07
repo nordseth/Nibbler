@@ -175,11 +175,30 @@ nibbler \
   - Files added are always set with same modified date (2000-01-01)
   - Can be overwrittern with "--non-reproducible"
 - Uses docker-config.json for authentication.
+  - Registry credentials are used only for the configured HTTPS host and port with certificate verification enabled. HTTP and `--skip-tls-verify` registries remain usable anonymously.
+  - By default, Bearer token requests must use the registry's own HTTPS origin. Docker Hub (`registry.hub.docker.com` or `registry-1.docker.io`, standard HTTPS port) may also use `https://auth.docker.io/token`. To trust a different endpoint, configure it for that registry as shown below. Token endpoints must not redirect.
+  - HTTPS storage URLs may receive blob transfers, but not registry authorization. A storage server must accept the request anonymously or supply a signed URL rather than challenge for registry credentials.
 - Uses "./.nibbler" to store layers
   - Folder is not cleaned up. Can be overwritten with "--temp-folder"
 - Can store images locally, in a proprietary format, and be used to copy images
 - Supports per-source [archive exclusions](#selecting-files-for---add).
   
+### Using a separate token issuer
+
+Add a top-level `nibblerTokenEndpoints` map to your Docker config (`~/.docker/config.json` or `--docker-config`):
+
+```json
+{
+  "nibblerTokenEndpoints": {
+    "registry.example:5001": "https://issuer.example:8443/tenant/token"
+  }
+}
+```
+
+Use the registry's lowercase host and non-default HTTPS port, without a scheme, path or wildcard. Each entry **replaces** the default Bearer issuer policy for that registry only, for both pulls and pushes. The challenge must name the configured HTTPS host, effective port and exact case-sensitive path. Do not include credentials, a query string or a fragment in the endpoint. Nibbler adds the protocol's `service` and `scope` parameters itself. An invalid endpoint denies Bearer authentication instead of falling back. Basic challenges are still answered only at the registry itself.
+
+The configured issuer can receive registry credentials. Treat this file as trusted input; do not use a config supplied by an untrusted build.
+
 ## Work arounds
 
 For Docker Hub use "registry.hub.docker.com" as registry.

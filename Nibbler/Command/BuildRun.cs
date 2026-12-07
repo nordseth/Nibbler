@@ -87,24 +87,11 @@ public class BuildRun
 
             var toUri = ImageHelper.GetRegistryBaseUrl(image, insecure);
 
-            var dockerConfigCredentials = new DockerConfigCredentials(dockerConfig);
-            var toRegAuthHandler = new AuthenticationHandler(
-                ImageHelper.GetRegistryName(image),
-                dockerConfigCredentials,
-                true,
-                logger,
-                _httpClientFactory.Create(null, false, null));
-
-            if (!string.IsNullOrEmpty(username) && !string.IsNullOrEmpty(password))
-            {
-                toRegAuthHandler.SetCredentials(username, password);
-            }
-
-            var toSkipTlsVerify = skipTlsVerify;
-            var toRegistryClient = _httpClientFactory.Create(toUri, toSkipTlsVerify, toRegAuthHandler);
+            var toRegistryClient = _httpClientFactory.CreateRegistryClient(toUri, skipTlsVerify, dockerConfig,
+                true, logger, username, password);
             var toRegistry = new Registry(logger, toRegistryClient);
 
-            logger.LogDebug($"using {toUri} for push{(toSkipTlsVerify ? ", skipTlsVerify" : "")}");
+            logger.LogDebug($"using {toUri} for push{(skipTlsVerify ? ", skipTlsVerify" : "")}");
 
             return new RegistryPusher(image, toRegistry, addedLayers, logger);
         });

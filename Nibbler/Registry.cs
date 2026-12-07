@@ -88,7 +88,7 @@ namespace Nibbler
             var request = new HttpRequestMessage(HttpMethod.Post, $"/v2/{name}/blobs/uploads/");
             var response = await HttpClient.SendAsync(request);
             await EnsureSuccessWithErrorContent(response);
-            return response.Headers.Location.ToString();
+            return new Uri(response.RequestMessage?.RequestUri ?? request.RequestUri, response.Headers.Location).AbsoluteUri;
         }
 
         public async Task<long?> BlobExists(string name, string digest)
@@ -122,7 +122,12 @@ namespace Nibbler
 
         public async Task UploadBlob(string uploadUrl, string digest, Stream stream, long lenght)
         {
-            var request = new HttpRequestMessage(HttpMethod.Put, AddUploadQuery(uploadUrl, $"digest={digest}"));
+            var target = new Uri(BaseUri, AddUploadQuery(uploadUrl, $"digest={digest}"));
+            if (target.UserInfo.Length != 0 || (target.Scheme != Uri.UriSchemeHttps &&
+                !(target.Scheme == Uri.UriSchemeHttp && target.GetLeftPart(UriPartial.Authority) == BaseUri.GetLeftPart(UriPartial.Authority))))
+                throw new HttpRequestException("Upload location must use HTTPS or the configured HTTP registry origin.");
+
+            var request = new HttpRequestMessage(HttpMethod.Put, target);
             request.Content = new StreamContent(stream);
             request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
             request.Content.Headers.ContentLength = lenght;
