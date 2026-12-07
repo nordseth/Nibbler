@@ -18,11 +18,20 @@ internal static class Diagnostics
         }
     }
 
-    internal static string Error(Exception error) => error switch
+    internal static void ReportError(Exception error, ILogger logger)
+    {
+        Console.Error.WriteLine($"Error: {Error(error)}");
+        logger.LogDebug(error, "exception");
+    }
+
+    private static string Error(Exception error) => error switch
     {
         HttpRequestException { StatusCode: { } status } => $"HTTP {(int)status} ({status})",
         HttpRequestException http => $"HTTP request failed ({http.HttpRequestError})",
         JsonException => "Invalid JSON data.",
+        FormatException => "Invalid data format.",
+        // A wrapper (including AggregateException) may copy inner messages into its own.
+        { InnerException: not null } => $"Operation failed ({error.GetType().Name}).",
         _ => error.Message
     };
 }

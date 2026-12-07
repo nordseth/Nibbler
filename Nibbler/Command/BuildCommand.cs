@@ -195,8 +195,7 @@ public class BuildCommand
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"Error: {Diagnostics.Error(ex)}");
-            run.Logger.LogDebug(ex, "exception");
+            Diagnostics.ReportError(ex, run.Logger);
             run.Logger.LogDebug($"completed in {sw.ElapsedMilliseconds} ms");
 
             return 1;

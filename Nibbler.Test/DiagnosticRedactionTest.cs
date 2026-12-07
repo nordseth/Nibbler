@@ -112,13 +112,37 @@ public class DiagnosticRedactionTest
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task MalformedManifestMediaTypeIsNotEchoedByBuildDiagnostics(bool verbose)
+    {
+        var logger = new Logger("BUILD", verbose, verbose);
+        using var client = new HttpClient(new Handler(_ => throw new AssertFailedException("Unexpected HTTP request.")))
+            { BaseAddress = new Uri("https://registry.example") };
+        var pusher = new RegistryPusher("registry.example/image:latest", new Registry(logger, client), [], logger);
+        var output = await Capture(async () =>
+        {
+            var error = await Assert.ThrowsExactlyAsync<FormatException>(() =>
+                pusher.PushManifest($"invalid {Marker}", () => new MemoryStream()));
+            Diagnostics.ReportError(error, logger);
+            Diagnostics.ReportError(new InvalidOperationException(error.Message, error), logger);
+            Diagnostics.ReportError(new AggregateException(new IOException(), error), logger);
+        });
+        Assert.DoesNotContain(Marker, output);
+        StringAssert.Contains(output, "Error: Invalid data format.");
+        StringAssert.Contains(output, "will retry");
+    }
+
+    [TestMethod]
     public async Task ConfigChangesRetainValuesInImageOnly()
     {
         var folder = Directory.CreateDirectory($"redaction-test-{Guid.NewGuid():N}");
         try
         {
-            File.WriteAllText(Path.Combine(folder.FullName, "manifest.json"), """{"config":{"digest":"sha256:test"}}""");
-            File.WriteAllText(Path.Combine(folder.FullName, "sha256_test"), """{"history":[]}""");
+            var config = """{"history":[]}"""u8.ToArray();
+            var digest = config.Digest();
+            File.WriteAllText(Path.Combine(folder.FullName, "manifest.json"), $$$"""{"config":{"digest":"{{{digest}}}"}}""");
+            File.WriteAllBytes(Path.Combine(folder.FullName, FileHelper.DigestToFilename(digest)), config);
             var run = new BuildRun(debug: true, trace: true);
             run.SetFileImageSource(folder.FullName);
             run.Labels.Add("description", Marker + "\nsecond line");
