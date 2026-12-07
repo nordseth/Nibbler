@@ -26,7 +26,11 @@ namespace Nibbler
 
         public bool ManifestUpdated { get; set; }
 
-        public static async Task<Image> LoadMetadata(IContents manifestContent, Func<string, Task<IContents>> getConfig)
+        public static Task<Image> LoadMetadata(IContents manifestContent, Func<string, Task<IContents>> getConfig)
+            => LoadMetadata(manifestContent, getConfig, null);
+
+        internal static async Task<Image> LoadMetadata(IContents manifestContent, Func<string, Task<IContents>> getConfig,
+            Action<ManifestV2> validateManifest)
         {
             var image = new Image();
 
@@ -34,6 +38,7 @@ namespace Nibbler
             image.ManifestDigest = FileHelper.Digest(image.ManifestBytes);
             var manifestJson = await manifestContent.ReadStringAsync();
             image.Manifest = JsonSerializer.Deserialize(manifestJson, JsonContext.Default.ManifestV2);
+            validateManifest?.Invoke(image.Manifest);
 
             var imageConfigContent = await getConfig(image.Manifest.config.digest);
             image.ConfigBytes = await imageConfigContent.ReadBytesAsync();

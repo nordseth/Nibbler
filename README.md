@@ -81,6 +81,13 @@ Options:
   --digest-file           Output image digest to file, optionally specify file
 ```
 
+`--from-file` and `--to-file` use a directory containing `manifest.json` and one
+file per config or layer (for example, `sha256_` followed by 64 lowercase hex
+digits). Local descriptors accept canonical SHA-256, SHA-384, or SHA-512 digests.
+Use a new directory for exports. The directory path and its image files must not
+be symbolic links or other reparse points. Keep the directory and its parents
+under your control while Nibbler is running.
+
 ## Login Command
 
 Nibbler supports a `login` command to store credentials in your docker config file.

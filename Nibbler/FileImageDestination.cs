@@ -28,7 +28,7 @@ namespace Nibbler
 
         public FileImageDestination(string path, IEnumerable<BuilderLayer> addedLayers, ILogger logger)
         {
-            _path = path;
+            _path = Path.GetFullPath(path);
             _addedLayers = addedLayers;
             _logger = logger;
         }
@@ -40,6 +40,7 @@ namespace Nibbler
 
         public Task<IEnumerable<ManifestV2Layer>> FindMissingLayers(ManifestV2 manifest)
         {
+            LocalImageFiles.ValidateManifest(manifest);
             var missingLayers = new List<ManifestV2Layer>();
             foreach (var layer in manifest.layers)
             {
@@ -57,7 +58,7 @@ namespace Nibbler
         {
             CheckFolder();
             using (var stream = manifestStream())
-            using (var manifestFile = File.Open(Path.Combine(_path, ManifestFileName), FileMode.CreateNew))
+            using (var manifestFile = File.Open(LocalImageFiles.ManifestPath(_path), FileMode.CreateNew))
             {
                 await stream.CopyToAsync(manifestFile);
             }
@@ -67,11 +68,12 @@ namespace Nibbler
 
         public async Task PushConfig(ManifestV2Layer config, Func<Stream> configStream)
         {
+            var digest = config?.digest;
+            FileHelper.ValidateFileDigest(digest);
             CheckFolder();
-            string filename = FileHelper.DigestToFilename(config.digest);
 
             using (var stream = configStream())
-            using (var configFile = File.Open(Path.Combine(_path, filename), FileMode.CreateNew))
+            using (var configFile = File.Open(LocalImageFiles.BlobPath(_path, digest), FileMode.CreateNew))
             {
                 await stream.CopyToAsync(configFile);
             }
@@ -81,14 +83,15 @@ namespace Nibbler
 
         public async Task CopyLayers(IImageSource imageSource, IEnumerable<ManifestV2Layer> missingLayers)
         {
+            var layers = missingLayers.ToArray();
+            foreach (var layer in layers)
+                FileHelper.ValidateFileDigest(layer?.digest);
             CheckFolder();
 
-            foreach (var layer in missingLayers)
+            foreach (var layer in layers)
             {
-                string filename = FileHelper.DigestToFilename(layer.digest);
-
                 using (var stream = await imageSource.GetBlob(layer.digest))
-                using (var layerFile = File.Open(Path.Combine(_path, filename), FileMode.CreateNew))
+                using (var layerFile = File.Open(LocalImageFiles.BlobPath(_path, layer.digest), FileMode.CreateNew))
                 {
                     await stream.CopyToAsync(layerFile);
                 }
@@ -99,14 +102,15 @@ namespace Nibbler
 
         public async Task PushLayers(Func<string, Stream> layerStream)
         {
+            var layers = _addedLayers.ToArray();
+            foreach (var layer in layers)
+                FileHelper.ValidateFileDigest(layer?.Digest);
             CheckFolder();
 
-            foreach (var layer in _addedLayers)
+            foreach (var layer in layers)
             {
-                string filename = FileHelper.DigestToFilename(layer.Digest);
-
                 using (var stream = layerStream($"{layer.Name}.tar.gz"))
-                using (var layerFile = File.Open(Path.Combine(_path, filename), FileMode.CreateNew))
+                using (var layerFile = File.Open(LocalImageFiles.BlobPath(_path, layer.Digest), FileMode.CreateNew))
                 {
                     await stream.CopyToAsync(layerFile);
                 }
@@ -117,6 +121,7 @@ namespace Nibbler
 
         private void CheckFolder()
         {
+            LocalImageFiles.CheckPath(_path);
             if (!_folderChecked)
             {
                 if (Directory.Exists(_path))
@@ -124,7 +129,7 @@ namespace Nibbler
                     throw new Exception($"error {_path} already exists!");
                 }
 
-                var folder = Directory.CreateDirectory(_path);
+                Directory.CreateDirectory(_path);
                 _logger.LogDebug($"Created folder {_path}");
                 _folderChecked = true;
             }

@@ -28,21 +28,21 @@ namespace Nibbler
 
         public Task<Stream> GetBlob(string digest)
         {
-            var filename = FileHelper.DigestToFilename(digest);
-            var file = File.OpenRead(Path.Combine(_path, filename));
+            var file = File.OpenRead(LocalImageFiles.BlobPath(_path, digest));
             return Task.FromResult<Stream>(file);
         }
 
         public async Task<Image> LoadImage()
         {
-            if (!Directory.Exists(_path))
+            if (!Directory.Exists(LocalImageFiles.CheckPath(_path)))
             {
                 throw new Exception($"error image {_path} not found!");
             }
 
-            var manifestBytes = await File.ReadAllBytesAsync(Path.Combine(_path, FileImageDestination.ManifestFileName));
+            var manifestBytes = await File.ReadAllBytesAsync(LocalImageFiles.ManifestPath(_path));
 
-            var image = await Image.LoadMetadata(new ByteContentWrapper(manifestBytes, Encoding.UTF8), GetBlobContent);
+            var image = await Image.LoadMetadata(new ByteContentWrapper(manifestBytes, Encoding.UTF8), GetBlobContent,
+                LocalImageFiles.ValidateManifest);
 
             _logger.LogDebug($"Loaded image mata data from file {_path} with image digest: {image.ManifestDigest}");
             

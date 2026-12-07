@@ -47,7 +47,26 @@ namespace Nibbler.Utils
 
         public static string DigestToFilename(string digest)
         {
-            return digest.Replace(":", "_");
+            ValidateFileDigest(digest);
+            return digest.Replace(':', '_');
+        }
+
+        internal static void ValidateFileDigest(string digest)
+        {
+            if (digest is { Length: >= 7 })
+            {
+                var hexLength = digest.AsSpan(0, 7) switch
+                {
+                    "sha256:" => 64,
+                    "sha384:" => 96,
+                    "sha512:" => 128,
+                    _ => -1
+                };
+                var hex = digest.AsSpan(7);
+                if (hex.Length == hexLength && !hex.ContainsAnyExcept("0123456789abcdef"))
+                    return;
+            }
+            throw new InvalidDataException("Expected a canonical SHA digest for a local image descriptor.");
         }
     }
 }
