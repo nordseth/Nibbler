@@ -17,7 +17,7 @@ namespace Nibbler.Utils
 
         private readonly string _registry;
         private readonly Uri _registryOrigin;
-        private static readonly Uri DockerHubIssuer = new("https://auth.docker.io");
+        private static readonly Uri DockerHubIssuer = new("https://auth.docker.io/token");
         private readonly DockerConfigCredentials _dockerConfigCredentials;
         private readonly bool _push;
         private readonly bool _forceOAuth;
@@ -108,11 +108,24 @@ namespace Nibbler.Utils
             destination.UserInfo.Length == 0 && origin.Port == destination.Port &&
             string.Equals(origin.IdnHost, destination.IdnHost, StringComparison.OrdinalIgnoreCase);
 
-        private bool IsTrustedIssuer(Uri realm) =>
-            SameHttpsOrigin(_registryOrigin, realm) ||
-            (_registryOrigin.IsDefaultPort &&
-             _registryOrigin.IdnHost is "registry.hub.docker.com" or "registry-1.docker.io" &&
-             SameHttpsOrigin(DockerHubIssuer, realm));
+        private static bool SameEndpoint(Uri endpoint, Uri realm) =>
+            SameHttpsOrigin(endpoint, realm) && endpoint.UserInfo.Length == 0 &&
+            endpoint.Fragment.Length == 0 && realm.Fragment.Length == 0 &&
+            string.Equals(endpoint.PathAndQuery, realm.PathAndQuery, StringComparison.Ordinal);
+
+        private bool IsTrustedIssuer(Uri realm)
+        {
+            if (_dockerConfigCredentials?.TryGetTokenEndpoint(_registryOrigin.Authority, out var configured) == true)
+            {
+                return Uri.TryCreate(configured, UriKind.Absolute, out var endpoint) &&
+                    endpoint.IsWellFormedOriginalString() && endpoint.Query.Length == 0 && SameEndpoint(endpoint, realm);
+            }
+
+            return SameHttpsOrigin(_registryOrigin, realm) ||
+                (_registryOrigin.IsDefaultPort &&
+                 _registryOrigin.IdnHost is "registry.hub.docker.com" or "registry-1.docker.io" &&
+                 SameEndpoint(DockerHubIssuer, realm));
+        }
 
         private async Task<bool> TrySetAuthorization(AuthenticationHeaderValue wwwAuth)
         {
@@ -170,7 +183,7 @@ namespace Nibbler.Utils
 
             authParams.TryGetValue("service", out string service);
             var cached = _refreshToken;
-            var refreshToken = cached != null && SameHttpsOrigin(cached.Issuer, issuer) ? cached.Token : null;
+            var refreshToken = cached != null && SameEndpoint(cached.Issuer, issuer) ? cached.Token : null;
             TokenResponse tokenResponse;
             if (refreshToken != null || tokenCredentials?.ContainsKey(DockerConfigCredentials.IdentityTokenKey) == true || _forceOAuth)
             {

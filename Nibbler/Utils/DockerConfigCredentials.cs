@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Nibbler.Utils
 {
@@ -16,25 +17,29 @@ namespace Nibbler.Utils
 
         private const string TokenUserName = "<token>";
 
-        private readonly string _dockerConfigFile;
+        private readonly Lazy<DockerConfig> _config;
 
-        protected DockerConfigCredentials()
+        protected DockerConfigCredentials() : this(null)
         {
-            // for test purposes
-            _dockerConfigFile = null;
         }
 
         public DockerConfigCredentials(string dockerConfigFile)
         {
-            _dockerConfigFile = dockerConfigFile;
+            _config = new(() => ReadConfig(dockerConfigFile));
+        }
+
+        internal bool TryGetTokenEndpoint(string registry, out string endpoint)
+        {
+            endpoint = null;
+            return _config.Value?.nibblerTokenEndpoints?.TryGetValue(registry, out endpoint) == true;
         }
 
         public virtual Dictionary<string, string> GetCredentials(string registry)
         {
-            return GetDockerConfigAuth(registry, _dockerConfigFile);
+            return GetDockerConfigAuth(registry, _config.Value);
         }
 
-        private static Dictionary<string, string> GetDockerConfigAuth(string registry, string dockerConfigFile)
+        private static DockerConfig ReadConfig(string dockerConfigFile)
         {
             var configPath = dockerConfigFile;
             if (string.IsNullOrEmpty(configPath))
@@ -43,18 +48,28 @@ namespace Nibbler.Utils
                 configPath = $"{home}/.docker/config.json";
             }
 
-            DockerConfig config;
             try
             {
                 var dockerConfigJson = File.ReadAllText(configPath);
-                config = JsonSerializer.Deserialize(dockerConfigJson, JsonContext.Default.DockerConfig);
+                return JsonSerializer.Deserialize(dockerConfigJson, JsonContext.Default.DockerConfig)
+                    ?? throw new JsonException("Expected a Docker config object.");
+            }
+            catch (IOException ex) when (string.IsNullOrEmpty(dockerConfigFile) && ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return null;
             }
             catch (Exception ex)
             {
                 throw new Exception($"Could not load docker config \"{configPath}\"", ex);
             }
+        }
 
-            if (config.auths != null && config.auths.TryGetValue(registry, out var auth))
+        private static Dictionary<string, string> GetDockerConfigAuth(string registry, DockerConfig config)
+        {
+            if (config?.auths == null)
+                return null;
+
+            if (config.auths.TryGetValue(registry, out var auth))
             {
                 if (IsEmptyAuth(auth) && config.credsStore != null)
                 {
@@ -81,9 +96,9 @@ namespace Nibbler.Utils
 
                 return auth;
             }
-            else if (config.auths != null && registry == "registry.hub.docker.com")
+            else if (registry == "registry.hub.docker.com")
             {
-                return GetDockerConfigAuth("https://index.docker.io/v1/", dockerConfigFile);
+                return GetDockerConfigAuth("https://index.docker.io/v1/", config);
             }
 
             return null;
@@ -126,6 +141,8 @@ namespace Nibbler.Utils
         {
             public Dictionary<string, Dictionary<string, string>> auths { get; set; }
             public string credsStore { get; set; }
+            [JsonInclude]
+            internal Dictionary<string, string> nibblerTokenEndpoints { get; set; }
         }
 
         public class CredentialHelperResult

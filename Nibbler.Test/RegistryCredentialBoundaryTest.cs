@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text.Json;
 using Moq;
 
 namespace Nibbler.Test;
@@ -11,6 +12,13 @@ public class RegistryCredentialBoundaryTest
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
             => Task.FromResult(respond(request));
+    }
+
+    private sealed class ConfigFile : IDisposable
+    {
+        public readonly string FileName = Path.GetFullPath($"nibbler-config-{Guid.NewGuid():N}.json");
+        public ConfigFile(string json) => File.WriteAllText(FileName, json);
+        public void Dispose() => File.Delete(FileName);
     }
 
     private static HttpResponseMessage Challenge(string scheme, string realm)
@@ -74,7 +82,8 @@ public class RegistryCredentialBoundaryTest
     [DataRow("https://registry.example/v2/", null, "Bearer", "/token")]
     public async Task UntrustedChallengeIsNotAnswered(string url, string effectiveUrl, string scheme, string realm)
     {
-        var config = new Mock<DockerConfigCredentials>(MockBehavior.Strict);
+        using var file = new ConfigFile("{}");
+        var config = new Mock<DockerConfigCredentials>(MockBehavior.Strict, file.FileName);
         using var tokens = new HttpClient(new Transport(_ => throw new AssertFailedException("Unexpected token request")));
         var auth = new AuthenticationHandler("registry.example", config.Object, false, NullLogger.Instance, tokens);
         var sends = 0;
@@ -94,15 +103,65 @@ public class RegistryCredentialBoundaryTest
         config.VerifyNoOtherCalls();
     }
 
+    private const string RegistryName = "registry.example:5001";
+    private const string Endpoint = "https://issuer.example:8443/tenant/token";
+
     [TestMethod]
-    public async Task RefreshTokenIsNotReusedAtAnotherTrustedIssuer()
+    [DataRow(RegistryName, Endpoint, Endpoint, true)]
+    [DataRow("other-registry.example:5001", Endpoint, Endpoint, false)]
+    [DataRow("registry.example:5002", Endpoint, Endpoint, false)]
+    [DataRow(RegistryName, Endpoint, "https://registry.example:5001/token", false)]
+    [DataRow(RegistryName, Endpoint, "https://issuer.example/tenant/token", false)]
+    [DataRow(RegistryName, Endpoint, "https://issuer.example:8443/Tenant/token", false)]
+    [DataRow(RegistryName, Endpoint, Endpoint + "/more", false)]
+    [DataRow(RegistryName, Endpoint, Endpoint + "?tenant=other", false)]
+    [DataRow(RegistryName, Endpoint, Endpoint + "#fragment", false)]
+    [DataRow(RegistryName, Endpoint, "https://user@issuer.example:8443/tenant/token", false)]
+    [DataRow(RegistryName, "http://issuer.example/token", "http://issuer.example/token", false)]
+    [DataRow(RegistryName, Endpoint + "?key=value", Endpoint + "?key=value", false)]
+    [DataRow(RegistryName, "not-an-endpoint", "https://registry.example:5001/token", false)]
+    public async Task ConfiguredEndpointIsExclusiveToItsRegistry(string registry, string configured, string realm, bool allowed)
+    {
+        var settings = new
+        {
+            nibblerTokenEndpoints = new Dictionary<string, string> { [RegistryName] = configured },
+            auths = new Dictionary<string, object> { [RegistryName] = new { auth = "fixture" } }
+        };
+        using var file = new ConfigFile(JsonSerializer.Serialize(settings));
+        var config = new Mock<DockerConfigCredentials>(MockBehavior.Strict, file.FileName);
+        if (allowed)
+            config.Setup(c => c.GetCredentials(RegistryName)).CallBase();
+
+        int exchanges = 0;
+        using var tokens = new HttpClient(new Transport(request =>
+        {
+            exchanges++;
+            Assert.AreEqual(new Uri(Endpoint), request.RequestUri);
+            Assert.AreEqual("Basic fixture", request.Headers.Authorization?.ToString());
+            return new(HttpStatusCode.OK) { Content = new StringContent("""{"token":"test-token"}""") };
+        }));
+        var auth = new AuthenticationHandler(registry, config.Object, false, NullLogger.Instance, tokens);
+        auth.InnerHandler = new Transport(request => request.Headers.Authorization?.ToString() == "Bearer test-token"
+            ? new(HttpStatusCode.OK) : Challenge("Bearer", realm));
+        using var client = new HttpClient(auth);
+        using var response = await client.GetAsync($"https://{registry}/v2/");
+        Assert.AreEqual(allowed ? HttpStatusCode.OK : HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.AreEqual(allowed ? 1 : 0, exchanges);
+        config.Verify(c => c.GetCredentials(RegistryName), allowed ? Times.Once() : Times.Never());
+        config.VerifyNoOtherCalls();
+    }
+
+    [TestMethod]
+    [DataRow("auth.docker.io", "/token")]
+    [DataRow("registry-1.docker.io", "/different/token")]
+    public async Task RefreshTokenIsNotReusedAtAnotherTrustedEndpoint(string firstHost, string firstPath)
     {
         const string host = "registry-1.docker.io";
         int exchanges = 0, requests = 0;
         using var tokens = new HttpClient(new Transport(request =>
         {
             exchanges++;
-            Assert.AreEqual(exchanges == 1 ? "auth.docker.io" : host, request.RequestUri.Host);
+            Assert.AreEqual(exchanges == 1 ? firstHost : host, request.RequestUri.Host);
             Assert.AreEqual(HttpMethod.Get, request.Method);
             Assert.IsNull(request.Content);
             return new(HttpStatusCode.OK) { Content = new StringContent("""{"token":"test","refresh_token":"fixture"}""") };
@@ -113,9 +172,9 @@ public class RegistryCredentialBoundaryTest
             requests++;
             if (requests == 1 || requests == 3)
             {
-                string issuer = requests == 1 ? "auth.docker.io" : host;
+                string issuer = requests == 1 ? firstHost + firstPath : host + "/token";
                 var response = new HttpResponseMessage(HttpStatusCode.Unauthorized);
-                response.Headers.WwwAuthenticate.Add(new("Bearer", $"realm=\"https://{issuer}/token\",scope=\"repository:image{requests}:pull\""));
+                response.Headers.WwwAuthenticate.Add(new("Bearer", $"realm=\"https://{issuer}\",scope=\"repository:image{requests}:pull\""));
                 return response;
             }
             return new(HttpStatusCode.OK);
