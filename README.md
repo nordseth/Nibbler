@@ -17,6 +17,8 @@ Nibbler is kind of stable, it is used by some organizations in production pipeli
 Error handling and messages could be better.
 The test set is limited, especially around authentication methods with different image registries.
 
+See the [security assessment](docs/security/README.md) for the GitHub Actions publishing path and [SECURITY.md](SECURITY.md) to report a vulnerability privately.
+
 ## Why Nibbler
 
 Why use Nibbler instead of other tools?
