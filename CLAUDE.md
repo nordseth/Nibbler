@@ -2,4 +2,6 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-See [AGENTS.md](AGENTS.md) for build commands, test setup, and architecture overview.
+Build commands, test setup and the architecture overview are in AGENTS.md:
+
+@AGENTS.md
